@@ -12,7 +12,9 @@ from app.modules.brokers.kite import OrderMargin, session_end
 from app.modules.brokers.kite_store import save_access_token
 from app.modules.brokers.service import record_zerodha
 from app.modules.identity.models import User
-from app.modules.orders.models import BrokerOrder, OrderIntent
+from app.modules.orders.dispatch import apply_dispatch
+from app.modules.orders.models import BrokerOrder, OrderIntent, TradeExecution
+from app.modules.progress.path import Progress
 from app.modules.quotes.fyers import QuoteBatch
 from app.modules.scanners.mock_mani import SCANNER_CODE
 from app.modules.scanners.models import Scanner
@@ -47,6 +49,10 @@ def test_vertical_slice_shows_quantities_and_refuses_orders(client, db, tmp_path
 
     monkeypatch.setattr("app.modules.quotes.fyers.read_last_prices", quiet)
     monkeypatch.setattr("app.modules.signals.views.read_last_prices", quiet)
+    monkeypatch.setattr(
+        "app.modules.progress.marks.assess_path",
+        lambda **_kwargs: Progress("waiting", None),
+    )
     headers, _scanner, _activation, synced = _prepare(client)
     assert synced["created"] == 5
 
@@ -146,6 +152,9 @@ def test_vertical_slice_shows_quantities_and_refuses_orders(client, db, tmp_path
         assert saved.json()["sent_to_broker"] is False
         assert saved.json()["protection"] == "not_active"
         assert "not sent" in saved.json()["message"]
+        assert saved.json()["order_type"] == "MARKET"
+        assert saved.json()["market_protection_percent"] == 1
+        assert len(saved.json()["broker_tag"]) == 20
         book = client.get("/api/v1/orders", headers=headers)
         assert book.status_code == 200
         assert len(book.json()) == 1
@@ -190,6 +199,42 @@ def test_vertical_slice_shows_quantities_and_refuses_orders(client, db, tmp_path
         assert smaller.status_code == 200
         assert smaller.json()["id"] == saved.json()["id"]
         assert smaller.json()["quantity"] == 10
+        limited = client.post(
+            "/api/v1/orders",
+            headers=headers,
+            json={
+                "signal_id": by_symbol["RELIANCE"]["id"],
+                "idempotency_key": "reliance-limit",
+                "product": "MIS",
+                "order_type": "LIMIT",
+                "quantity": 10,
+            },
+        )
+        assert limited.status_code == 200, limited.text
+        assert limited.json()["id"] == saved.json()["id"]
+        assert limited.json()["order_type"] == "LIMIT"
+        assert limited.json()["market_protection_percent"] is None
+        assert limited.json()["broker_tag"] == saved.json()["broker_tag"]
+        assert limited.json()["sent_to_broker"] is False
+        first_limit = client.post(
+            "/api/v1/orders",
+            headers=headers,
+            json={
+                "signal_id": by_symbol["TCS"]["id"],
+                "idempotency_key": "tcs-limit",
+                "product": "MIS",
+                "order_type": "LIMIT",
+                "quantity": 11,
+            },
+        )
+        assert first_limit.status_code == 200, first_limit.text
+        assert first_limit.json()["order_type"] == "LIMIT"
+        assert first_limit.json()["market_protection_percent"] is None
+        assert first_limit.json()["sent_to_broker"] is False
+        tcs_intent = db.get(OrderIntent, UUID(first_limit.json()["id"]))
+        assert tcs_intent is not None
+        db.delete(tcs_intent)
+        db.commit()
         preview = client.post(
             "/api/v1/orders/preview",
             headers=headers,
@@ -207,6 +252,7 @@ def test_vertical_slice_shows_quantities_and_refuses_orders(client, db, tmp_path
         )
         assert preview.status_code == 200
         assert preview.json()["ok"] is True
+        assert isinstance(preview.json()["cash_session_open"], bool)
         assert preview.json()["quantity"] != 27
         edited = client.post(
             "/api/v1/orders",
@@ -358,3 +404,122 @@ def test_repeat_feed_sync_does_not_duplicate_signals(client, db):
     db.rollback()
     scanner = db.scalar(select(Scanner).where(Scanner.code == SCANNER_CODE))
     assert scanner is not None
+
+
+def test_orders_show_a_zerodha_result_without_a_fill(client, db, tmp_path, monkeypatch):
+    def quiet(*_args, **_kwargs):
+        return QuoteBatch("unavailable", {})
+
+    monkeypatch.setattr("app.modules.quotes.fyers.read_last_prices", quiet)
+    monkeypatch.setattr("app.modules.signals.views.read_last_prices", quiet)
+    monkeypatch.setattr(
+        "app.modules.progress.marks.assess_path",
+        lambda **_kwargs: Progress("waiting", None),
+    )
+    headers, _scanner, _activation, _synced = _prepare(client, "9876543215")
+    by_symbol = {
+        item["symbol"]: item
+        for item in client.get("/api/v1/signals?view=actionable", headers=headers).json()["signals"]
+    }
+    monkeypatch.setattr("app.modules.brokers.kite_store.SECRET_ROOT", tmp_path)
+    os.environ["KITE_API_KEY"] = "kiteapi01"
+    os.environ["KITE_API_SECRET"] = "kitesecret01"
+    get_settings.cache_clear()
+    try:
+        user = db.scalar(select(User).where(User.phone_e164 == "+919876543215"))
+        assert user is not None
+        monkeypatch.setattr(
+            "app.modules.orders.service.equity_order_margin",
+            lambda *_args, **_kwargs: OrderMargin(Decimal("10.00"), Decimal("1000000.00")),
+        )
+        save_access_token(str(user.id), "kiteAccessTokenValue123", secret_root=tmp_path)
+        record_zerodha(
+            db,
+            user.id,
+            client_id="NXJ652",
+            exchanges=["NSE"],
+            session_end=session_end(datetime.now(ZoneInfo("Asia/Kolkata"))),
+            correlation_id=None,
+        )
+        saved = client.post(
+            "/api/v1/orders",
+            headers=headers,
+            json={
+                "signal_id": by_symbol["RELIANCE"]["id"],
+                "idempotency_key": "reliance-result",
+                "product": "MIS",
+                "quantity": 27,
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        intent_id = UUID(saved.json()["id"])
+
+        def refuse(_path, _body):
+            return 403, {"error": "trading_disabled"}
+
+        refused = apply_dispatch(db, intent_id, post=refuse)
+        db.commit()
+        assert refused is not None
+        assert refused.name == "not_sent"
+        held = _row(client, headers, "RELIANCE")
+        assert held["status"] == "proposed"
+        assert held["sent_to_broker"] is False
+        assert held["broker_order_id"] is None
+        assert held["protection"] == "not_active"
+        assert "not sent" in held["message"]
+
+        def found(path, _body):
+            assert path == "/orders/lookup"
+            return 200, {"order_id": "151220000000001"}
+
+        kept = apply_dispatch(db, intent_id, post=found)
+        db.commit()
+        assert kept is not None
+        assert kept.name == "found"
+        reported = _row(client, headers, "RELIANCE")
+        assert reported["status"] == "submitted"
+        assert reported["sent_to_broker"] is True
+        assert reported["broker_order_id"] == "151220000000001"
+        assert "not a fill" in reported["message"]
+        assert reported["protection"] == "not_active"
+        assert db.scalar(select(func.count()).select_from(TradeExecution)) == 0
+
+        closed = client.post(
+            "/api/v1/orders",
+            headers=headers,
+            json={
+                "signal_id": by_symbol["TCS"]["id"],
+                "idempotency_key": "tcs-result",
+                "product": "MIS",
+                "quantity": 11,
+            },
+        )
+        assert closed.status_code == 200, closed.text
+        waiting = db.get(OrderIntent, UUID(closed.json()["id"]))
+        assert waiting is not None
+        waiting.status = "submitting"
+        db.commit()
+
+        def unknown(_path, _body):
+            raise TimeoutError("secret-token-value")
+
+        failed = apply_dispatch(db, waiting.id, post=unknown)
+        db.commit()
+        assert failed is not None
+        assert failed.name == "failed"
+        lost = _row(client, headers, "TCS")
+        assert lost["status"] == "failed"
+        assert lost["sent_to_broker"] is False
+        assert "No second order was sent" in lost["message"]
+        assert "secret-token-value" not in lost["message"]
+        assert lost["protection"] == "not_active"
+    finally:
+        for key in ("KITE_API_KEY", "KITE_API_SECRET"):
+            os.environ.pop(key, None)
+        get_settings.cache_clear()
+
+
+def _row(client, headers, symbol: str) -> dict:
+    listed = client.get("/api/v1/orders", headers=headers)
+    assert listed.status_code == 200, listed.text
+    return next(item for item in listed.json() if item["symbol"] == symbol)

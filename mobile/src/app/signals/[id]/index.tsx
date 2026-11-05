@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 
 import { api, ApiRequestError } from "@/api";
+import { useAuth } from "@/auth";
 import { GuideMark, StarMark } from "@/guide";
 import { ChartMark } from "@/marks";
 import { quoteTone } from "@/quote";
@@ -15,6 +16,7 @@ import { OrderTicket } from "./ticket";
 
 export default function SignalDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { ready, userId } = useAuth();
   const [signal, setSignal] = useState<SignalDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,6 +28,13 @@ export default function SignalDetailScreen() {
   }, [id]);
 
   useEffect(() => {
+    if (!ready) {
+      return;
+    }
+    if (!userId) {
+      router.replace("/");
+      return;
+    }
     let cancelled = false;
     load().catch((caught: unknown) => {
       if (!cancelled) {
@@ -35,7 +44,7 @@ export default function SignalDetailScreen() {
     return () => {
       cancelled = true;
     };
-  }, [load]);
+  }, [load, ready, userId]);
 
   return (
     <AppShell title={signal?.symbol ?? "Call"} onBack={() => router.replace("/signals")}>
@@ -55,11 +64,14 @@ export default function SignalDetailScreen() {
                   hint={signal.star_hint ?? "The desk's 7-day target touch rating."}
                 />
               ) : null}
+              {signal.hit_rate != null ? <Text style={ui.meta}>{signal.hit_rate}% in 7 days</Text> : null}
             </View>
             <Text style={ui.meta}>{signal.guide_hint}</Text>
             <Text style={ui.meta}>
+              {signal.cap_label ? `${signal.cap_label} · ` : ""}
               {signal.horizon_raw} · {signal.channel_name} · {signal.segment} · lot {signal.lot_size}
             </Text>
+            {signal.cap_hint ? <Text style={ui.meta}>{signal.cap_hint}</Text> : null}
             {signal.segment === "equity" && signal.guide !== "no_symbol" ? (
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                 <Text style={ui.ltp}>
@@ -74,6 +86,7 @@ export default function SignalDetailScreen() {
                       ? quoteTone(signal.change_percent).text
                       : ""}
                   </Text>
+                  {signal.from_entry_percent ? ` · from entry ${signal.from_entry_percent}%` : ""}
                 </Text>
                 <Link href={`/signals/${signal.id}/chart?from=call`} push asChild>
                   <Pressable style={ui.chartIcon} accessibilityRole="link" accessibilityLabel={`Chart for ${signal.symbol}`}>
@@ -91,16 +104,23 @@ export default function SignalDetailScreen() {
               <Text style={ui.meta}>Last traded price could not be read from Fyers.</Text>
             ) : null}
 
-            <Text style={ui.section}>From Mani's</Text>
+            <Text style={ui.section}>From {signal.scanner_name}</Text>
             <View style={ui.card}>
               <Text style={ui.meta}>These prices come from the scanner.</Text>
               <Text style={[ui.rowTitle, { color: signal.side === "SELL" ? colors.sell : colors.buy }]}>
                 {signal.side} · trigger {signal.provider_values.trigger_price}
               </Text>
-              <Text style={ui.meta}>Stop {signal.provider_values.stop_loss}</Text>
+              <Text style={ui.meta}>
+                Stop {signal.provider_values.stop_loss ?? "Waiting"}
+                {signal.provider_values.note?.includes("Estimated stop.") ? " estimated" : ""}
+              </Text>
+              {signal.sweep_time ? <Text style={ui.meta}>Sweep {signal.sweep_time}</Text> : null}
+              {signal.earlier_hit_label ? <Text style={ui.meta}>{signal.earlier_hit_label}</Text> : null}
+              {signal.provider_values.targets.length === 0 ? <Text style={ui.meta}>Waiting</Text> : null}
               {shownTargets(signal.provider_values.targets).map((target, index) => (
                 <Text key={`${target.label}-${index}`} style={ui.meta}>
                   {target.label} {target.price}
+                  {index === 0 && signal.target_gain_percent ? ` · gain ${signal.target_gain_percent}%` : ""}
                   {signal.provider_values.targets[index]?.risk_reward
                     ? ` · RR ${signal.provider_values.targets[index].risk_reward}`
                     : ""}
@@ -113,7 +133,11 @@ export default function SignalDetailScreen() {
             <View style={ui.card}>
               <OrderTicket signal={signal} />
               <Text style={ui.meta}>{signal.quantivo_values.formula}</Text>
-              <Text style={ui.meta}>Maximum loss ₹{signal.quantivo_values.max_risk_inr}</Text>
+              <Text style={ui.meta}>
+                {signal.quantivo_values.quantity_basis === "amount"
+                  ? `Fixed amount ₹${signal.quantivo_values.trade_amount_inr}`
+                  : `Maximum loss ₹${signal.quantivo_values.max_risk_inr}`}
+              </Text>
               {signal.quantivo_values.unavailable_reason ? (
                 <Text style={ui.error}>{signal.quantivo_values.unavailable_reason}</Text>
               ) : null}

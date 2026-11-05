@@ -286,9 +286,14 @@ function widestPrice(ticks: number[], levels: Level[], crossPrice: number | null
 }
 
 function levelsOf(chart: SignalChart): Level[] {
-  return [
+  const rows: Level[] = [
     { label: "Trigger", price: Number(chart.trigger_price), color: colors.accent },
-    { label: "Stop", price: Number(chart.stop_loss), color: colors.sell },
+  ];
+  if (chart.stop_loss) {
+    rows.push({ label: "Stop", price: Number(chart.stop_loss), color: colors.sell });
+  }
+  return [
+    ...rows,
     ...shownTargets(chart.targets).map((target) => ({
       label: target.label,
       price: Number(target.price),
@@ -839,7 +844,7 @@ function CandleChart({ chart, onGesture }: { chart: SignalChart; onGesture: (act
       </View>
       </View>
       <Text style={[ui.meta, { paddingRight: 16 }]}>
-        Trigger {chart.trigger_price} · Stop {chart.stop_loss}
+        Trigger {chart.trigger_price} · Stop {chart.stop_loss ?? "Waiting"}
         {shownTargets(chart.targets).map((target) => ` · ${target.label} ${target.price}`).join("")}
       </Text>
       <Text style={[ui.meta, { paddingRight: 16 }]}>Drag the right scale for height. Drag the times to fit more candles.</Text>

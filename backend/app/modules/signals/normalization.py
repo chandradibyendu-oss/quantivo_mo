@@ -14,7 +14,7 @@ class NormalizedSignal:
     timeframe: str
     product_hint: str
     trigger_price: Decimal
-    stop_loss: Decimal
+    stop_loss: Decimal | None
     targets: tuple[tuple[str, Decimal], ...]
     provider_note: str | None
     status: str
@@ -48,7 +48,7 @@ def content_hash(signal: NormalizedSignal) -> str:
         "provider_note": signal.provider_note,
         "side": signal.side,
         "status": signal.status,
-        "stop_loss": format(signal.stop_loss, "f"),
+        "stop_loss": "" if signal.stop_loss is None else format(signal.stop_loss, "f"),
         "symbol": signal.symbol,
         "targets": target_payload(signal.targets),
         "timeframe": signal.timeframe,

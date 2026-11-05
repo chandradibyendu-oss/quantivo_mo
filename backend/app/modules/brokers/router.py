@@ -6,9 +6,11 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse
 
+from app.core.config import get_settings
 from app.core.deps import CorrelationId, Db, Principal, require_permission
 from app.core.errors import AppError
 from app.modules.audit.service import record
+from app.modules.brokers.gateway_margin import account_equity_margin
 from app.modules.brokers.kite import (
     app_saved,
     begin_login,
@@ -63,18 +65,25 @@ def connections(principal: Connector, db: Db) -> list[BrokerConnectionOut]:
     return [_out(connection) for connection in list_connections(db, principal.user.id)]
 
 
-def _kite_out(account) -> KiteAccountOut:
+def _kite_out(account, user_id: str | None = None) -> KiteAccountOut:
+    margin = None
+    note = None
+    if account.status == "connected" and user_id and get_settings().environment != "test":
+        margin, note = account_equity_margin(user_id)
     return KiteAccountOut(
         app_saved=account.app_saved,
         status=account.status,
         client_id=account.client_id,
         detail=account.detail,
+        equity_margin=margin,
+        margin_detail=note,
     )
 
 
 @router.get("/broker/zerodha", response_model=KiteAccountOut)
 def read_zerodha(principal: Connector, db: Db) -> KiteAccountOut:
-    return _kite_out(zerodha_account(db, principal.user.id, datetime.now(IST)))
+    account = zerodha_account(db, principal.user.id, datetime.now(IST))
+    return _kite_out(account, str(principal.user.id))
 
 
 @router.post("/broker/zerodha/connect", response_model=KiteConnectOut)

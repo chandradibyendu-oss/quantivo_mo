@@ -11,7 +11,7 @@ from decimal import Decimal
 _BUY = re.compile(
     r"^(?:buy\.?\s+)?"
     r"([A-Za-z0-9][A-Za-z0-9&.+\- ]{0,40}?)\s+"
-    r"(?:@\s*cmp\s+at|cmp\s+at|at\s*cmp|above|@)\s*"
+    r"(?:@\s*cmp\s+at|cmp\s+at|at\s*cmp|above|@|at)\s*"
     r"(\d+(?:\.\d+)?)(?:\s+.*)?$",
     re.IGNORECASE,
 )
@@ -30,8 +30,9 @@ class ParsedEquityCall:
     horizon_raw: str
     name_raw: str
     buy_above: Decimal
-    stop_loss: Decimal
+    stop_loss: Decimal | None
     targets: tuple[Decimal, ...]
+    stop_estimated: bool = False
 
 
 @dataclass(frozen=True)
@@ -44,25 +45,58 @@ class _Draft:
     targets: tuple[Decimal, ...]
 
 
-def parse_equity_call(text: str) -> ParsedEquityCall | None:
+def levels_ready(parsed: ParsedEquityCall | None) -> bool:
+    return parsed is not None and parsed.stop_loss is not None and bool(parsed.targets)
+
+
+def parse_equity_call(text: str, *, estimate_missing_stop: bool = False) -> ParsedEquityCall | None:
     draft = _read_draft(text)
-    missing = (
-        draft.buy_above is None
-        or draft.stop_loss is None
-        or not draft.targets
-        or not draft.name_raw
-    )
-    if missing:
+    if draft.buy_above is None or not draft.name_raw:
         return None
+    estimated = False
+    stop = draft.stop_loss
+    targets = draft.targets
+    if stop is None and estimate_missing_stop and targets:
+        estimated_stop = _estimated_stop(draft.buy_above, targets[0])
+        if estimated_stop is not None:
+            stop = estimated_stop
+            estimated = True
+    if stop is not None and targets:
+        stop = realistic_stop(draft.buy_above, stop)
+        targets = tuple(align_prices("BUY", draft.buy_above, stop, list(targets))[2])
+    elif stop is not None:
+        stop = realistic_stop(draft.buy_above, stop)
     return ParsedEquityCall(
         horizon_raw=draft.horizon_raw.strip() or "Unlisted",
         name_raw=draft.name_raw,
         buy_above=draft.buy_above,
-        stop_loss=realistic_stop(draft.buy_above, draft.stop_loss),
-        targets=tuple(
-            align_prices("BUY", draft.buy_above, draft.stop_loss, list(draft.targets))[2]
-        ),
+        stop_loss=stop,
+        targets=targets,
+        stop_estimated=estimated,
     )
+
+
+def _estimated_stop(buy_above: Decimal, first_target: Decimal) -> Decimal | None:
+    """Place the stop as far below the buy as the first target is above it."""
+
+    gap = first_target - buy_above
+    if gap <= 0:
+        return None
+    stop = buy_above - gap
+    if stop <= 0:
+        return None
+    return stop
+
+
+def supplement_levels(text: str) -> tuple[Decimal | None, tuple[Decimal, ...]] | None:
+    """Stop and targets from a reply that does not itself name a buy."""
+
+    draft = _read_draft(text)
+    if draft.buy_above is not None and draft.name_raw:
+        return None
+    if draft.stop_loss is None and not draft.targets:
+        return None
+    return draft.stop_loss, draft.targets
 
 
 def continue_equity_call(opening: str, follow_up: str) -> ParsedEquityCall | None:
@@ -72,7 +106,7 @@ def continue_equity_call(opening: str, follow_up: str) -> ParsedEquityCall | Non
     or carries a different horizon line.
     """
 
-    if parse_equity_call(opening) is not None or parse_equity_call(follow_up) is not None:
+    if levels_ready(parse_equity_call(opening)) or levels_ready(parse_equity_call(follow_up)):
         return None
     first = _read_draft(opening)
     if first.buy_above is None or not first.name_raw:
@@ -95,17 +129,18 @@ def _read_draft(text: str) -> _Draft:
     stop: re.Match[str] | None = None
     target: re.Match[str] | None = None
     for index, line in enumerate(lines):
-        buy_match = _BUY.match(line)
+        # Stop/target before buy so "STOP LOSS AT 710" is never read as a buy-at price.
         stop_match = _STOP.match(line)
         target_match = _TARGET.match(line)
-        if buy_match:
-            buy = buy_match
-            continue
+        buy_match = _BUY.match(line)
         if stop_match:
             stop = stop_match
             continue
         if target_match:
             target = target_match
+            continue
+        if buy_match:
+            buy = buy_match
             continue
         if _looks_like_horizon(line):
             horizon_raw = line

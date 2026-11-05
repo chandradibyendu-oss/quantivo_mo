@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -23,3 +25,19 @@ class FyersConfigOut(BaseModel):
 
 class FyersConnectOut(BaseModel):
     url: str
+
+
+class LinkOut(BaseModel):
+    code: str
+    name: str
+    state: Literal["live", "last", "delayed", "down", "quiet"]
+    light: Literal["green", "amber", "red"]
+    word: str
+    banner: str | None = None
+    detail: str
+
+
+class LinksOut(BaseModel):
+    light: Literal["green", "amber", "red"]
+    word: str
+    links: list[LinkOut]

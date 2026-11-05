@@ -10,14 +10,21 @@ from app.core.database import utcnow
 from app.core.errors import AppError
 from app.core.money import money
 from app.modules.brokers.service import broker_for_trader
+from app.modules.feeds.cap_class import HINTS, LABELS, get_cap_table, listed_cap
 from app.modules.feeds.equity_parser import align_prices
-from app.modules.feeds.pdl_sweep import desk_stars, outcome_guide, visible_note
+from app.modules.feeds.pdl_sweep import (
+    desk_facts,
+    desk_stars,
+    move_from_entry,
+    outcome_guide,
+    visible_note,
+)
 from app.modules.feeds.service import scanner_feed_mode
 from app.modules.feeds.window import quote_label, session_day
 from app.modules.progress.candles import session_candles
 from app.modules.progress.marks import CLOSED_MARKS, apply_progress, quote_gate, quote_spent
 from app.modules.quotes.fyers import QuoteSource, read_last_prices
-from app.modules.risk.calculator import FORMULA, FUNDS_NOTE, RiskInputs, calculate
+from app.modules.risk.calculator import FUNDS_NOTE, calculate, formula_for, inputs_from_profile
 from app.modules.risk.models import RiskProfile
 from app.modules.risk.service import get_profile
 from app.modules.scanners.channels import list_scanner_channels, visible_channel_ids
@@ -54,20 +61,27 @@ def _reward_risk(trigger: Decimal, stop: Decimal, target: Decimal) -> str | None
 
 def _provider_values(signal: Signal) -> ProviderValues:
     trigger = Decimal(signal.trigger_price)
-    stop = Decimal(signal.stop_loss)
+    stop = None if signal.stop_loss is None else Decimal(signal.stop_loss)
     return ProviderValues(
         trigger_price=money(signal.trigger_price) or "0.00",
-        stop_loss=money(signal.stop_loss) or "0.00",
+        stop_loss=None if signal.stop_loss is None else money(signal.stop_loss),
         targets=[
             TargetOut(
                 label=item["label"],
                 price=money(Decimal(item["price"])) or "0.00",
-                risk_reward=_reward_risk(trigger, stop, Decimal(item["price"])),
+                risk_reward=None
+                if stop is None
+                else _reward_risk(trigger, stop, Decimal(item["price"])),
             )
             for item in signal.targets
         ],
         note=visible_note(signal.provider_note),
     )
+
+
+def _basis(profile: RiskProfile) -> str:
+    basis = getattr(profile, "quantity_basis", None)
+    return basis if basis in {"risk", "amount"} else "risk"
 
 
 def _quantivo_values(
@@ -78,16 +92,33 @@ def _quantivo_values(
 ) -> QuantivoValues:
     if profile is None:
         profile = get_profile(db, user_id)
+    if signal.stop_loss is None or not signal.targets:
+        if signal.stop_loss is None and not signal.targets:
+            waiting = "The stop and the targets have not arrived."
+        elif signal.stop_loss is None:
+            waiting = "The stop has not arrived."
+        else:
+            waiting = "The targets have not arrived."
+        return QuantivoValues(
+            suggested_quantity=None,
+            per_share_risk=None,
+            estimated_risk_inr=None,
+            notional_inr=None,
+            capital_allocation_inr=money(profile.capital_allocation_inr) or "0.00",
+            max_risk_inr=money(profile.max_risk_inr) or "0.00",
+            quantity_basis=_basis(profile),
+            trade_amount_inr=money(profile.trade_amount_inr),
+            formula=formula_for(_basis(profile)),
+            funds_check=FUNDS_NOTE,
+            unavailable_reason=waiting,
+        )
     result = calculate(
-        RiskInputs(
+        inputs_from_profile(
+            profile,
             side=signal.side,
             trigger_price=Decimal(signal.trigger_price),
             stop_loss=Decimal(signal.stop_loss),
             lot_size=signal.lot_size,
-            max_risk_inr=Decimal(profile.max_risk_inr),
-            max_quantity=profile.max_quantity,
-            max_exposure_inr=None if profile.max_exposure_inr is None else Decimal(profile.max_exposure_inr),
-            capital_allocation_inr=Decimal(profile.capital_allocation_inr),
         )
     )
     return QuantivoValues(
@@ -97,7 +128,9 @@ def _quantivo_values(
         notional_inr=money(result.notional),
         capital_allocation_inr=money(profile.capital_allocation_inr) or "0.00",
         max_risk_inr=money(profile.max_risk_inr) or "0.00",
-        formula=FORMULA,
+        quantity_basis=_basis(profile),
+        trade_amount_inr=money(profile.trade_amount_inr),
+        formula=formula_for(_basis(profile)),
         funds_check=FUNDS_NOTE,
         unavailable_reason=None if result.ok else result.reason,
     )
@@ -126,6 +159,7 @@ def _card(
     guide, guide_label, guide_hint = guide_for(signal, now, clocks)
     recorded = outcome_guide(signal.provider_note, guide, now=now)
     rated = desk_stars(signal.provider_note)
+    facts = desk_facts(signal.provider_note, now=now)
     if recorded is not None:
         guide, guide_label, guide_hint = recorded
     elif still_tracking(signal, now):
@@ -148,12 +182,22 @@ def _card(
         status=status,
         stored_status=signal.status,
         warning=warning_for(status),
-        executable=is_executable(status) and not _closed_for_orders(signal, status, now),
+        executable=(
+            is_executable(status)
+            and signal.stop_loss is not None
+            and bool(signal.targets)
+            and not _closed_for_orders(signal, status, now)
+        ),
         guide=guide,  # type: ignore[arg-type]
         guide_label=guide_label,
         guide_hint=guide_hint,
         stars=None if rated is None else rated[0],
         star_hint=None if rated is None else rated[1],
+        hit_rate=facts.hit_rate,
+        sweep_time=facts.sweep_time,
+        from_entry_percent=facts.from_entry_percent,
+        target_gain_percent=facts.target_gain_percent,
+        earlier_hit_label=facts.earlier_hit_label,
         published_at=signal.published_at,
         expires_at=signal.expires_at,
         provider_name=provider.name,
@@ -278,7 +322,7 @@ def list_signals(
         )
     quote_feed, cards = _with_quotes(cards)
     cards = [align_card(card) for card in cards]
-    cards = [quote_gate(card) for card in apply_progress(cards, now=now)]
+    cards = [apply_cap(card) for card in (quote_gate(card) for card in apply_progress(cards, now=now))]
     shown: list[SignalCard] = []
     for card in cards:
         if still_tracking(card, now):
@@ -313,7 +357,11 @@ def list_signals(
 def align_card(card: SignalCard) -> SignalCard:
     """Correct a missing zero or a slipped decimal using the current price."""
 
-    if card.segment.casefold() != "equity" or not card.provider_values.targets:
+    if (
+        card.segment.casefold() != "equity"
+        or not card.provider_values.stop_loss
+        or not card.provider_values.targets
+    ):
         return card
     try:
         trigger = Decimal(card.provider_values.trigger_price)
@@ -394,6 +442,12 @@ def _with_quotes(
                 )
             )
             continue
+        fresh = None
+        if card.from_entry_percent is not None:
+            try:
+                fresh = move_from_entry(Decimal(card.provider_values.trigger_price), price)
+            except InvalidOperation:
+                fresh = None
         updated.append(
             card.model_copy(
                 update={
@@ -401,10 +455,30 @@ def _with_quotes(
                     "change_percent": money(batch.changes.get(key)),
                     "quote_state": "ready",
                     "quote_label": label,
+                    **({"from_entry_percent": fresh} if fresh is not None else {}),
                 }
             )
         )
     return batch.source, updated
+
+
+def apply_cap(card: SignalCard) -> SignalCard:
+    """One size for a matched NSE cash name. The lists are not a column on the signal."""
+
+    if card.segment.casefold() != "equity" or card.exchange.strip().upper() != "NSE":
+        return card
+    if card.guide == "no_symbol":
+        return card
+    price = None
+    if card.quote_state == "ready" and card.last_price:
+        try:
+            price = Decimal(card.last_price)
+        except InvalidOperation:
+            price = None
+    kind = listed_cap(card.symbol, get_cap_table(), price)
+    if kind is None:
+        return card
+    return card.model_copy(update={"cap": kind, "cap_label": LABELS[kind], "cap_hint": HINTS[kind]})
 
 
 def _quoted(card: SignalCard, *, actionable_only: bool) -> bool:
@@ -446,7 +520,7 @@ def get_signal(db: Session, *, user_id: UUID, signal_id: UUID) -> SignalDetail:
         clocks=load_clocks(db),
     )
     _feed, quoted = _with_quotes([card], actionable_only=False)
-    card = quote_gate(apply_progress([align_card(quoted[0])], now=utcnow())[0])
+    card = apply_cap(quote_gate(apply_progress([align_card(quoted[0])], now=utcnow())[0]))
     return SignalDetail(
         **card.model_dump(),
         broker=_broker_summary(db, user_id, moment),

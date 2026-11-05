@@ -8,7 +8,7 @@ import { useAuth } from "@/auth";
 import { ui } from "@/ui";
 
 export default function SignInScreen() {
-  const { ready, userId, requestCode } = useAuth();
+  const { ready, userId, unreachable, requestCode, retrySession } = useAuth();
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -22,6 +22,24 @@ export default function SignInScreen() {
   }
   if (userId) {
     return <Redirect href="/signals" />;
+  }
+  if (unreachable) {
+    return (
+      <SafeAreaView style={ui.screen}>
+        <Text style={ui.title}>Reconnecting</Text>
+        <Text style={ui.lead}>The server could not be reached. Your session is still saved.</Text>
+        <Pressable
+          style={ui.primary}
+          disabled={busy}
+          onPress={() => {
+            setBusy(true);
+            void retrySession().finally(() => setBusy(false));
+          }}
+        >
+          <Text style={ui.primaryText}>{busy ? "Trying…" : "Try again"}</Text>
+        </Pressable>
+      </SafeAreaView>
+    );
   }
 
   async function sendCode() {

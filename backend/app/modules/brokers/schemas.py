@@ -21,6 +21,8 @@ class KiteAccountOut(BaseModel):
     status: str
     client_id: str | None
     detail: str
+    equity_margin: str | None = None
+    margin_detail: str | None = None
 
 
 class KiteConnectOut(BaseModel):

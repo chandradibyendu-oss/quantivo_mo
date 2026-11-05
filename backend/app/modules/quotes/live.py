@@ -26,15 +26,17 @@ _BOOK: dict[str, tuple[datetime, QuotePrint]] = {}
 _WANTED: set[str] = set()
 _STARTED = False
 _MISSING_PACKAGE = False
+_PHASE = "off"
 
 
 def clear_live() -> None:
-    global _STARTED, _MISSING_PACKAGE
+    global _STARTED, _MISSING_PACKAGE, _PHASE
     with _LOCK:
         _BOOK.clear()
         _WANTED.clear()
         _STARTED = False
         _MISSING_PACKAGE = False
+        _PHASE = "off"
     from app.modules.progress.history import clear_live_minutes
 
     clear_live_minutes()
@@ -75,6 +77,26 @@ def fresh_ticks(
             if cached is not None and moment - cached[0] <= _FRESH and cached[1].price > 0:
                 found[code] = cached[1]
     return found
+
+
+def socket_phase() -> str:
+    """off before the socket starts, up while it is open, down after it drops, absent when the package is missing."""
+    with _LOCK:
+        return _PHASE
+
+
+def newest_tick_age(moment: datetime) -> float | None:
+    with _LOCK:
+        times = [item[0] for item in _BOOK.values()]
+    if not times:
+        return None
+    return (moment - max(times)).total_seconds()
+
+
+def _note_socket(phase: str) -> None:
+    global _PHASE
+    with _LOCK:
+        _PHASE = phase
 
 
 def watch_symbols(codes: list[str]) -> None:
@@ -123,11 +145,13 @@ def _supervise() -> None:
             with _LOCK:
                 _MISSING_PACKAGE = True
                 _STARTED = False
+                _PHASE = "absent"
             logger.warning(
                 "Fyers data socket package is not installed. Last traded price uses the quote call."
             )
             return
         except Exception:
+            _note_socket("down")
             logger.warning("Fyers data socket stopped. The quote call remains the fallback.")
         threading.Event().wait(15)
 
@@ -165,12 +189,15 @@ def _run_socket() -> None:
             remember_tick(message, utcnow())
 
     def on_connect():
+        _note_socket("up")
         _subscribe(holder.get("socket"), _wanted())
 
     def on_error(_message):
+        _note_socket("down")
         logger.warning("Fyers data socket reported an error")
 
     def on_close(_message):
+        _note_socket("down")
         logger.info("Fyers data socket closed")
 
     socket = data_ws.FyersDataSocket(
@@ -193,6 +220,10 @@ def _run_socket() -> None:
         daemon=True,
     ).start()
     socket.connect()
+    # connect() returns once the socket thread is up. Keep this one socket.
+    while settings_token() == token:
+        threading.Event().wait(15)
+    _close(socket)
 
 
 def _follow(holder: dict[str, object], token: str) -> None:

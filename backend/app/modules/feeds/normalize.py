@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.modules.feeds.equity_directory import (
     EquityDirectory,
     alias_symbol,
+    alias_target,
     get_equity_directory,
 )
 from app.modules.feeds.equity_parser import ParsedEquityCall, session_horizon, seven_day_horizon
@@ -19,6 +20,10 @@ from app.modules.signals.normalization import NormalizedSignal
 _SYMBOL = re.compile(r"^[A-Z][A-Z0-9&.\-]{0,31}$")
 _UNMATCHED_NOTE = "The posted name did not match one NSE symbol."
 _AMBIGUOUS_NOTE = "The posted name matches more than one NSE symbol."
+_ESTIMATED_STOP_NOTE = (
+    "Estimated stop. The post did not include a stop, so this stop is the same "
+    "distance below the buy as the first target is above it."
+)
 
 
 def to_signal(
@@ -29,6 +34,8 @@ def to_signal(
     published_at: datetime,
 ) -> NormalizedSignal:
     symbol, match_status, note = _symbol_match(parsed.name_raw)
+    if parsed.stop_estimated:
+        note = "\n".join(part for part in (note, _ESTIMATED_STOP_NOTE) if part)
     intraday = session_horizon(parsed.horizon_raw)
     targets = tuple((f"T{index}", price) for index, price in enumerate(parsed.targets, start=1))
     expires_at = _expires_at(parsed.horizon_raw, published_at)
@@ -82,11 +89,13 @@ def match_posted_name(
             return found.symbol[:32], "matched", None
         if found.status == "ambiguous":
             return _stored_name(name_raw), "ambiguous", _AMBIGUOUS_NOTE
-        if alias:
-            return alias[:32], "matched", None
+        kept = alias or alias_target(name_raw)
+        if kept:
+            return kept[:32], "matched", None
         return _stored_name(name_raw), "unmatched", _UNMATCHED_NOTE
-    if alias:
-        return alias[:32], "matched", None
+    kept = alias or alias_target(name_raw)
+    if kept:
+        return kept[:32], "matched", None
     return _token_rule(name_raw)
 
 
@@ -103,8 +112,7 @@ def rematch_channel_names(db: Session) -> int:
             continue
         signal.symbol = symbol
         signal.match_status = status
-        if note is not None or signal.provider_note in (None, _UNMATCHED_NOTE, _AMBIGUOUS_NOTE):
-            signal.provider_note = note
+        signal.provider_note = _keep_estimated_stop(signal.provider_note, note)
         changed += 1
     return changed
 
@@ -118,6 +126,15 @@ def _token_rule(name_raw: str) -> tuple[str, str, str | None]:
     if " " not in token and _SYMBOL.fullmatch(token):
         return token, "matched", None
     return token, "unmatched", _UNMATCHED_NOTE
+
+
+def _keep_estimated_stop(existing: str | None, note: str | None) -> str | None:
+    estimated = bool(existing and _ESTIMATED_STOP_NOTE in existing)
+    if estimated and note and _ESTIMATED_STOP_NOTE not in note:
+        return f"{note}\n{_ESTIMATED_STOP_NOTE}"
+    if estimated and note is None:
+        return _ESTIMATED_STOP_NOTE
+    return note
 
 
 def _stored_name(name_raw: str) -> str:

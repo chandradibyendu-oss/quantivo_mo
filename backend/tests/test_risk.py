@@ -66,6 +66,58 @@ def test_risk_too_small_for_one_share():
     assert "18.00" in (result.reason or "")
 
 
+def test_fixed_amount_uses_the_trigger_and_ignores_the_stop_distance():
+    wide = calculate(
+        _inputs(
+            quantity_basis="amount",
+            trade_amount_inr=Decimal("24500.00"),
+            max_quantity=None,
+            max_exposure_inr=None,
+        )
+    )
+    tight = calculate(
+        _inputs(
+            quantity_basis="amount",
+            trade_amount_inr=Decimal("24500.00"),
+            stop_loss=Decimal("2400.00"),
+            max_quantity=None,
+            max_exposure_inr=None,
+        )
+    )
+    assert wide.ok is True
+    assert wide.quantity == 10
+    assert tight.quantity == wide.quantity
+    assert wide.risk_amount == Decimal("180.00")
+
+
+def test_fixed_amount_below_one_lot_has_no_quantity():
+    result = calculate(
+        _inputs(
+            quantity_basis="amount",
+            trade_amount_inr=Decimal("1000.00"),
+            max_quantity=None,
+            max_exposure_inr=None,
+        )
+    )
+    assert result.ok is False
+    assert result.quantity == 0
+    assert "2450.00" in (result.reason or "")
+
+
+def test_fixed_amount_still_respects_the_exposure_cap():
+    result = calculate(
+        _inputs(
+            trigger_price=Decimal("1000"),
+            stop_loss=Decimal("990"),
+            quantity_basis="amount",
+            trade_amount_inr=Decimal("100000.00"),
+            max_quantity=None,
+            max_exposure_inr=Decimal("15000"),
+        )
+    )
+    assert result.quantity == 15
+
+
 def test_one_contract_lot_over_max_risk_has_no_quantity():
     result = calculate(
         _inputs(

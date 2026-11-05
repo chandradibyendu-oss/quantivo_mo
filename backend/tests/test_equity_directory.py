@@ -38,6 +38,10 @@ def test_a_trailing_industry_word_uses_the_ticker_and_a_channel_spelling_uses_it
     assert (symbol, status) == ("TEGA", "matched")
     symbol, status, note = match_posted_name("Aegies Logistics", None)
     assert (symbol, status, note) == ("AEGISLOG", "matched", None)
+    symbol, status, note = match_posted_name("JIO PLATFORMS", _directory())
+    assert (symbol, status, note) == ("JPL", "matched", None)
+    symbol, status, note = match_posted_name("JPL", _directory())
+    assert (symbol, status, note) == ("JPL", "matched", None)
 
 
 def test_a_former_ticker_resolves_to_the_current_listing():

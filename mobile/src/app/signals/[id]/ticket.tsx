@@ -7,9 +7,11 @@ import type { OrderIntent, OrderPreview, SignalDetail } from "@/types";
 import { colors, ui } from "@/ui";
 
 type Side = "BUY" | "SELL";
+type OrderType = "MARKET" | "LIMIT";
 type Draft = {
   side: Side;
   product: "MIS" | "CNC";
+  orderType: OrderType;
   trigger: string;
   stop: string;
   targets: { label: string; price: string }[];
@@ -18,6 +20,7 @@ type Draft = {
 
 export function OrderTicket({ signal }: { signal: SignalDetail }) {
   const [product, setProduct] = useState<"MIS" | "CNC">("MIS");
+  const [orderType, setOrderType] = useState<OrderType>("MARKET");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState(false);
   const [preview, setPreview] = useState<OrderPreview | null>(null);
@@ -63,7 +66,7 @@ export function OrderTicket({ signal }: { signal: SignalDetail }) {
       return;
     }
     const price = /^(?:0|[1-9]\d{0,9})(?:\.\d{1,4})?$/;
-    if (!price.test(quoteTrigger) || !price.test(quoteStop) || quoteTargets.some((target) => !price.test(target.price))) {
+    if (!quoteStop || !price.test(quoteTrigger) || !price.test(quoteStop) || quoteTargets.some((target) => !price.test(target.price))) {
       setPreview(null);
       return;
     }
@@ -120,8 +123,9 @@ export function OrderTicket({ signal }: { signal: SignalDetail }) {
     setDraft({
       side,
       product,
+      orderType,
       trigger: signal.provider_values.trigger_price,
-      stop: signal.provider_values.stop_loss,
+      stop: signal.provider_values.stop_loss ?? "",
       targets: signal.provider_values.targets.map((target) => ({ label: target.label, price: target.price })),
       key: `intent-${Date.now()}`,
     });
@@ -170,6 +174,7 @@ export function OrderTicket({ signal }: { signal: SignalDetail }) {
           signal_id: signal.id,
           idempotency_key: draft.key,
           product: draft.product,
+          order_type: draft.orderType,
           quantity,
           side: draft.side,
           trigger_price: draft.trigger,
@@ -211,7 +216,7 @@ export function OrderTicket({ signal }: { signal: SignalDetail }) {
     : {
         side: signal.side,
         trigger: signal.provider_values.trigger_price,
-        stop: signal.provider_values.stop_loss,
+        stop: signal.provider_values.stop_loss ?? "",
         targets: signal.provider_values.targets,
       };
   const shownQuantity = ready ? quantity : signal.suggested_quantity;
@@ -299,6 +304,35 @@ export function OrderTicket({ signal }: { signal: SignalDetail }) {
           );
         })}
       </View>
+      <Text style={[ui.label, { marginTop: 12 }]}>Order</Text>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        {([
+          ["MARKET", "Market"],
+          ["LIMIT", "Limit"],
+        ] as const).map(([code, label]) => {
+          const selected = (draft?.orderType ?? orderType) === code;
+          return (
+            <Pressable
+              key={code}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              onPress={() => {
+                setOrderType(code);
+                edit({ orderType: code });
+              }}
+              style={[ui.chip, selected ? ui.chipOn : null]}
+            >
+              <Text style={selected ? ui.chipTextOn : ui.chipText}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text style={ui.meta}>
+        {(draft?.orderType ?? orderType) === "MARKET"
+          ? "Market is the default. Zerodha protection is 1%. The trigger is not the fill price."
+          : "Limit uses the trigger as the limit price."}
+      </Text>
+      {preview?.session_message ? <Text style={ui.meta}>{preview.session_message}</Text> : null}
       <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
         <Pressable
           style={[ui.primary, { flex: 1, backgroundColor: colors.buy }]}
@@ -318,7 +352,12 @@ export function OrderTicket({ signal }: { signal: SignalDetail }) {
       {draft ? (
         <View style={[ui.card, { marginTop: 14 }]}>
           <Text style={ui.rowTitle}>{draft.side === "BUY" ? "Buy" : "Sell"} {signal.symbol}</Text>
-          <Text style={ui.meta}>Prices start from the call. Quantity starts from your maximum loss.</Text>
+          <Text style={ui.meta}>
+            Prices start from the call.{" "}
+            {signal.quantivo_values.quantity_basis === "amount"
+              ? "Quantity starts from your fixed amount."
+              : "Quantity starts from your maximum loss."}
+          </Text>
           <PriceRow label="Trigger" value={draft.trigger} editing={editing} onChange={(trigger) => edit({ trigger })} />
           <PriceRow label="Stop" value={draft.stop} editing={editing} onChange={(stop) => edit({ stop })} />
           {draft.targets.map((target, index) => (
@@ -345,7 +384,9 @@ export function OrderTicket({ signal }: { signal: SignalDetail }) {
             onPress={confirm}
           >
             <Text style={ui.primaryText}>
-              {busy ? "Saving…" : `Confirm ${verb}${quantity == null ? "" : ` ${quantity}`} · ${chosen}`}
+              {busy
+                ? "Saving…"
+                : `Confirm ${verb}${quantity == null ? "" : ` ${quantity}`} · ${chosen} · ${(draft?.orderType ?? "MARKET") === "MARKET" ? "Market" : "Limit"}`}
             </Text>
           </Pressable>
           {saved ? <Text style={[ui.meta, { color: colors.ink, marginTop: 10 }]}>{saved.message}</Text> : null}

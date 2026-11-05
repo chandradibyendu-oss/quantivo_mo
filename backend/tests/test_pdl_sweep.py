@@ -1,17 +1,21 @@
 """PDL Sweep rows become calls. Intraday lasts until the cash close."""
 
 from datetime import datetime, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from app.modules.feeds.models import SourceFeed
 from app.modules.feeds.pdl_sweep import (
     calls_from_payload,
+    desk_facts,
     desk_stars,
+    move_from_entry,
     outcome_guide,
     poll_http_feeds,
     visible_note,
 )
+from app.modules.feeds.service import scanner_feed_mode
 from app.modules.scanners.models import Scanner, SourceChannel
 from app.modules.signals.models import Signal
 from app.modules.signals.status import derived_status
@@ -91,6 +95,60 @@ def _payload() -> dict:
             }
         ],
     }
+
+
+def test_a_pdl_scanner_is_not_described_as_telegram(db):
+    channel = _channel(db)
+    assert scanner_feed_mode(db, channel.scanner_id) == "http_api"
+
+
+def test_from_entry_follows_the_price_on_the_row():
+    assert move_from_entry(Decimal("7199"), Decimal("7213")) == "+0.19"
+    assert move_from_entry(Decimal("7199"), Decimal("7178")) == "-0.29"
+
+
+def test_desk_row_keeps_the_sweep_the_move_and_the_earlier_hit(db):
+    channel = _channel(db)
+    drafts = calls_from_payload(
+        {
+            "today": [
+                {
+                    "symbol": "BANKBARODA",
+                    "signal": "LONG",
+                    "trade_date": "2026-10-28",
+                    "signal_time": "09:30",
+                    "sweep_time": "09:30",
+                    "entry": 231.48,
+                    "stop": 212.9616,
+                    "target": 232.9419,
+                    "company_name": "Bank of Baroda",
+                    "stars": 4,
+                    "hit_rate": 92,
+                    "history_hits": 23,
+                    "history_trades": 25,
+                    "change_from_entry_pct": 3.076,
+                    "target_gain_pct": 0.632,
+                    "target_hit_date": "2026-10-28",
+                    "target_hit_time": "13:00",
+                    "target_15_hit_date": "2026-10-28",
+                    "target_15_hit_time": "12:55",
+                }
+            ]
+        },
+        channel=channel,
+    )
+    note = drafts[0].provider_note or ""
+    assert "from_entry=+3.08" in note
+    assert "target_gain=+0.63" in note
+    assert "sweep=09:30" in note
+    assert "target_15_hit=2026-10-28 12:55" in note
+    assert visible_note(note) == "Bank of Baroda"
+    facts = desk_facts(note, now=datetime(2026, 11, 2, 12, tzinfo=IST))
+    assert facts.hit_rate == 92
+    assert facts.sweep_time == "09:30"
+    assert facts.from_entry_percent == "+3.08"
+    assert facts.target_gain_percent == "+0.63"
+    assert facts.earlier_hit_label == "1.5R 28 Oct 12:55"
 
 
 def test_intraday_lasts_until_the_cash_close_and_a_sent_horizon_is_kept(db):

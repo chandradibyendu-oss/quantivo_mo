@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { api, forgetSession, rememberSession } from "@/api";
+import { api, ApiRequestError, forgetSession, rememberSession } from "@/api";
 import { readRefreshToken, writeRefreshToken } from "@/session";
 import type { OtpRequestOut, TokenOut } from "@/types";
 
@@ -21,9 +21,11 @@ type PendingCode = {
 type AuthValue = {
   ready: boolean;
   userId: string | null;
+  unreachable: boolean;
   pending: PendingCode | null;
   requestCode: (phone: string) => Promise<void>;
   verifyCode: (otp: string) => Promise<void>;
+  retrySession: () => Promise<void>;
   signOut: () => Promise<void>;
 };
 
@@ -32,40 +34,48 @@ const AuthContext = createContext<AuthValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
   const [pending, setPending] = useState<PendingCode | null>(null);
+
+  const restore = useCallback(async () => {
+    const stored = await readRefreshToken();
+    if (!stored) {
+      setUnreachable(false);
+      setUserId(null);
+      return;
+    }
+    try {
+      const tokens = await api<TokenOut>("/api/v1/auth/refresh", {
+        method: "POST",
+        body: JSON.stringify({ refresh_token: stored }),
+      });
+      rememberSession(tokens.access_token, tokens.refresh_token);
+      await writeRefreshToken(tokens.refresh_token);
+      setUserId(tokens.user_id);
+      setUnreachable(false);
+    } catch (caught) {
+      if (caught instanceof ApiRequestError && caught.status === 401) {
+        await forgetSession();
+        setUserId(null);
+        setUnreachable(false);
+        return;
+      }
+      setUnreachable(true);
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const stored = await readRefreshToken();
-      if (!stored) {
-        if (!cancelled) {
-          setReady(true);
-        }
-        return;
-      }
-      try {
-        const tokens = await api<TokenOut>("/api/v1/auth/refresh", {
-          method: "POST",
-          body: JSON.stringify({ refresh_token: stored }),
-        });
-        rememberSession(tokens.access_token, tokens.refresh_token);
-        await writeRefreshToken(tokens.refresh_token);
-        if (!cancelled) {
-          setUserId(tokens.user_id);
-        }
-      } catch {
-        await forgetSession();
-      } finally {
-        if (!cancelled) {
-          setReady(true);
-        }
+      await restore();
+      if (!cancelled) {
+        setReady(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [restore]);
 
   const requestCode = useCallback(async (phone: string) => {
     const body = await api<OtpRequestOut>("/api/v1/auth/otp/request", {
@@ -105,11 +115,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     await forgetSession();
     setUserId(null);
+    setUnreachable(false);
   }, []);
 
   const value = useMemo(
-    () => ({ ready, userId, pending, requestCode, verifyCode, signOut }),
-    [ready, userId, pending, requestCode, verifyCode, signOut],
+    () => ({ ready, userId, unreachable, pending, requestCode, verifyCode, retrySession: restore, signOut }),
+    [ready, userId, unreachable, pending, requestCode, verifyCode, restore, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

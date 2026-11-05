@@ -236,7 +236,9 @@ def _pull(code: str, day: date) -> None:
     if quotes_paused(datetime.now(IST)):
         _retain(code, day, _RATE_LIMIT)
         return
-    ensure_access_token()
+    if not ensure_access_token():
+        _retain(code, day, _RATE_LIMIT)
+        return
     settings = get_settings()
     app_id = settings.fyers_app_id.strip()
     token = settings.fyers_access_token.strip()

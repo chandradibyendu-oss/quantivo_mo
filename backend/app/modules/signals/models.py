@@ -45,7 +45,10 @@ class Signal(Base, TimestampMixin):
         CheckConstraint("timeframe IN ('INTRADAY', 'POSITIONAL')", name="timeframe"),
         CheckConstraint("product_hint IN ('MIS', 'CNC')", name="product_hint"),
         CheckConstraint("exchange IN ('NSE', 'BSE')", name="exchange"),
-        CheckConstraint("trigger_price > 0 AND stop_loss > 0", name="prices_positive"),
+        CheckConstraint(
+            "trigger_price > 0 AND (stop_loss IS NULL OR stop_loss > 0)",
+            name="prices_positive",
+        ),
         CheckConstraint("lot_size >= 1", name="lot_size"),
         CheckConstraint("segment IN ('equity', 'fno', 'commodity')", name="segment"),
         CheckConstraint("char_length(horizon_raw) > 0", name="horizon_raw"),
@@ -75,7 +78,7 @@ class Signal(Base, TimestampMixin):
     timeframe: Mapped[str] = mapped_column(String(16), nullable=False)
     product_hint: Mapped[str] = mapped_column(String(16), nullable=False)
     trigger_price: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
-    stop_loss: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    stop_loss: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
     targets: Mapped[list] = mapped_column(JSONB, nullable=False)
     provider_note: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(32), nullable=False)

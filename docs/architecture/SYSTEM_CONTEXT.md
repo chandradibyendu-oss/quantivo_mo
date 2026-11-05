@@ -31,7 +31,7 @@ flowchart TB
   api -.-> push
 ```
 
-Solid lines are the foundation path: a trader, the mobile app, and the API. Dashed lines are specified integrations. None of those external systems are called in the current build. The Mani's sample adapter and the simulated broker stand in for the live channel and the broker so the domain can be exercised without their networks.
+Solid lines are the foundation path: a trader, the mobile app, and the API. Dashed lines are specified integrations. None of those external systems are called in the current build. The Mani's sample adapter and the simulated broker stand in for the live channel and the broker so the domain can be exercised without their networks. The broker egress probe in `broker-gateway/` is part of this same repository. It can run on a fixed address, report that address, read Zerodha's equity margin for Account, and refuse a place, lookup, modify, or cancel. The phone still talks only to the Quantivo API.
 
 ## Responsibility at the boundary
 

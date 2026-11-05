@@ -2,6 +2,7 @@ export type ApiError = {
   error: {
     code: string;
     message: string;
+    fields?: { field?: string; message?: string }[];
   };
 };
 
@@ -72,7 +73,7 @@ export type SignalCard = {
   provider_values: {
     source: "provider";
     trigger_price: string;
-    stop_loss: string;
+    stop_loss: string | null;
     targets: TargetOut[];
     note: string | null;
   };
@@ -84,14 +85,24 @@ export type SignalCard = {
     funds_check: string;
     unavailable_reason: string | null;
     max_risk_inr: string;
+    quantity_basis?: "risk" | "amount";
+    trade_amount_inr?: string | null;
   };
   suggested_quantity: number | null;
   last_price?: string | null;
   change_percent?: string | null;
   quote_label?: "LTP" | "Last LTP";
   quote_state?: "ready" | "missing" | "unconfigured" | "unavailable";
+  cap?: "large" | "mid" | "small" | "micro" | "penny" | null;
+  cap_label?: string | null;
+  cap_hint?: string | null;
   stars?: number | null;
   star_hint?: string | null;
+  hit_rate?: number | null;
+  sweep_time?: string | null;
+  from_entry_percent?: string | null;
+  target_gain_percent?: string | null;
+  earlier_hit_label?: string | null;
 };
 
 export type ChartCandle = {
@@ -112,7 +123,7 @@ export type SignalChart = {
   change_percent?: string | null;
   quote_state: "ready" | "checking" | "missing" | "unconfigured" | "unavailable";
   trigger_price: string;
-  stop_loss: string;
+  stop_loss: string | null;
   targets: { label: string; price: string }[];
   candles: ChartCandle[];
 };
@@ -131,6 +142,10 @@ export type OrderPreview = {
   reason: string | null;
   side: "BUY" | "SELL";
   product: "MIS" | "CNC";
+  order_type?: "MARKET" | "LIMIT";
+  market_protection_percent?: number | null;
+  cash_session_open?: boolean;
+  session_message?: string | null;
   trigger_price: string;
   stop_loss: string;
   targets: TargetOut[];
@@ -161,12 +176,18 @@ export type OrderBookRow = {
   status: string;
   side: "BUY" | "SELL";
   product: "MIS" | "CNC";
+  order_type: "MARKET" | "LIMIT";
+  market_protection_percent: number | null;
+  broker_tag: string;
+  broker_order_id?: string | null;
   quantity: number;
+  filled_quantity?: number;
+  average_fill_price?: string | null;
   trigger_price: string;
   stop_loss: string;
   targets: TargetOut[];
-  sent_to_broker: false;
-  protection: "not_active";
+  sent_to_broker: boolean;
+  protection: "not_active" | "active";
   saved_at: string;
   message: string;
 };
@@ -177,6 +198,9 @@ export type OrderIntent = {
   status: "proposed";
   side: "BUY" | "SELL";
   product: "MIS" | "CNC";
+  order_type: "MARKET" | "LIMIT";
+  market_protection_percent: number | null;
+  broker_tag: string;
   quantity: number;
   trigger_price: string;
   stop_loss: string;
@@ -243,6 +267,8 @@ export type KiteAccountOut = {
   status: "not_set" | "disconnected" | "connected" | "expired";
   client_id: string | null;
   detail: string;
+  equity_margin: string | null;
+  margin_detail: string | null;
 };
 
 export type KiteConnectOut = {
@@ -276,11 +302,27 @@ export type SignalListOut = {
   entitled: boolean;
   scanner_name: string | null;
   provider_name: string | null;
-  feed_mode: "mock" | "telegram" | "telegram_pending";
+  feed_mode: "mock" | "telegram" | "telegram_pending" | "http_api";
   hidden_non_actionable: number;
   omitted_channels?: string[];
   registration_required?: boolean;
   selected_channel_name?: string | null;
   quote_feed?: "fyers" | "unconfigured" | "unavailable";
   signals: SignalCard[];
+};
+
+export type LinkLine = {
+  code: string;
+  name: string;
+  state: "live" | "last" | "delayed" | "down" | "quiet";
+  light: "green" | "amber" | "red";
+  word: string;
+  banner: string | null;
+  detail: string;
+};
+
+export type LinksOut = {
+  light: "green" | "amber" | "red";
+  word: string;
+  links: LinkLine[];
 };

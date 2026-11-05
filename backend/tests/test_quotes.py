@@ -7,6 +7,17 @@ from app.modules.signals.schemas import ProviderValues, QuantivoValues, SignalCa
 from app.modules.signals.views import _with_quotes
 
 
+def test_a_failed_sign_in_does_not_call_fyers(monkeypatch):
+    monkeypatch.setattr("app.modules.quotes.session.ensure_access_token", lambda **_kwargs: False)
+
+    def opener(*_args, **_kwargs):
+        raise AssertionError("Fyers was called")
+
+    batch = read_last_prices([("NSE", "SBIN")], opener=opener)
+    assert batch.source == "unavailable"
+    assert batch.prices == {}
+
+
 def test_an_nse_cash_symbol_becomes_a_fyers_code():
     series = {"SBIN": "EQ", "RENUKA": "BE"}
     assert fyers_code("NSE", "sbin", series) == "NSE:SBIN-EQ"
@@ -259,7 +270,14 @@ def test_the_call_carries_the_last_price_and_leaves_quantity_alone(monkeypatch):
         ),
         suggested_quantity=12,
     )
-    closed = card.model_copy(update={"status": "expired", "symbol": "INFY", "guide": "expired"})
+    closed = card.model_copy(
+        update={
+            "status": "expired",
+            "symbol": "INFY",
+            "guide": "expired",
+            "expires_at": datetime(2026, 10, 23, 11, 0, tzinfo=UTC),
+        }
+    )
     source, quoted = _with_quotes([card, closed])
     assert source == "fyers"
     assert quoted[0].last_price == "785.50"

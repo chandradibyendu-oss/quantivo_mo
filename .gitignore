@@ -17,6 +17,8 @@ mobile/.env.local
 *.session-journal
 backend/data/nse_equities.json
 backend/data/nse_equities.json.tmp
+backend/data/nse_caps.json
+backend/data/nse_caps.json.tmp
 
 node_modules/
 .expo/

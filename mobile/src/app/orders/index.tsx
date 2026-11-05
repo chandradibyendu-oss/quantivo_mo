@@ -78,7 +78,7 @@ export default function OrdersScreen() {
     <AppShell title="Orders">
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 28 }}>
         <Text style={ui.meta}>
-          Saved orders for this account. Zerodha is not sent an order. The stop and targets stay inactive.
+          A fill and an active stop appear only after Zerodha reports them.
         </Text>
         {rows == null && !error ? <ActivityIndicator style={{ marginTop: 24 }} /> : null}
         {error ? <Text style={ui.error}>{error}</Text> : null}
@@ -90,11 +90,20 @@ export default function OrdersScreen() {
                 {row.symbol} · {row.side === "BUY" ? "Buy" : "Sell"}
               </Text>
               <Text style={ui.meta}>
-                {statusLabel(row.status)} · {row.product} · {row.quantity}
+                {statusLabel(row.status)} · {row.product} · {row.order_type === "MARKET" ? "Market" : "Limit"} · {row.quantity}
+                {row.order_type === "MARKET" && row.market_protection_percent != null
+                  ? ` · Protection ${row.market_protection_percent}%`
+                  : ""}
               </Text>
               <Text style={ui.meta}>
                 Trigger {row.trigger_price} · Stop {row.stop_loss}
               </Text>
+              {row.filled_quantity ? (
+                <Text style={ui.meta}>
+                  Filled {row.filled_quantity}
+                  {row.average_fill_price ? ` at ${row.average_fill_price}` : ""}
+                </Text>
+              ) : null}
               <Text style={ui.meta}>{savedOn(row.saved_at)} IST</Text>
               <Text style={[ui.meta, { color: colors.ink, marginTop: 6 }]}>{row.message}</Text>
             </Pressable>

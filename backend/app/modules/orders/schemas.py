@@ -13,6 +13,10 @@ class OrderPreviewOut(BaseModel):
     reason: str | None
     side: Literal["BUY", "SELL"]
     product: Literal["MIS", "CNC"]
+    order_type: Literal["MARKET", "LIMIT"] = "MARKET"
+    market_protection_percent: int | None = None
+    cash_session_open: bool = True
+    session_message: str | None = None
     trigger_price: str
     stop_loss: str
     targets: list[TargetOut]
@@ -29,12 +33,18 @@ class OrderBookOut(BaseModel):
     status: str
     side: Literal["BUY", "SELL"]
     product: Literal["MIS", "CNC"]
+    order_type: Literal["MARKET", "LIMIT"]
+    market_protection_percent: int | None
+    broker_tag: str
+    broker_order_id: str | None = None
     quantity: int
+    filled_quantity: int = 0
+    average_fill_price: str | None = None
     trigger_price: str
     stop_loss: str
     targets: list[TargetOut]
-    sent_to_broker: Literal[False] = False
-    protection: Literal["not_active"] = "not_active"
+    sent_to_broker: bool = False
+    protection: Literal["not_active", "active"] = "not_active"
     saved_at: datetime
     message: str
 
@@ -59,6 +69,9 @@ class OrderIntentOut(BaseModel):
     status: Literal["proposed"]
     side: Literal["BUY", "SELL"]
     product: Literal["MIS", "CNC"]
+    order_type: Literal["MARKET", "LIMIT"]
+    market_protection_percent: int | None
+    broker_tag: str
     quantity: int
     trigger_price: str
     stop_loss: str

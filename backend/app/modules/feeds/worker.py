@@ -11,7 +11,8 @@ from app.core.database import get_session_factory, utcnow
 from app.core.logging import configure_logging
 from app.modules.feeds.http_source import fetch_json
 from app.modules.feeds.normalize import rematch_channel_names
-from app.modules.feeds.pdl_sweep import poll_http_feeds
+from app.modules.feeds.pdl_sweep import http_unread, http_unread_names, poll_http_feeds
+from app.modules.feeds.pulse import write_pulse
 from app.modules.feeds.service import poll_telegram_feeds
 from app.modules.feeds.telegram_source import fetch_recent, walk_history
 from app.modules.feeds.window import in_equity_window
@@ -60,6 +61,13 @@ def main() -> int:
         finally:
             session.close()
 
+        write_pulse(
+            utcnow(),
+            http_channels=http_report.channels,
+            http_unread=http_unread(),
+            http_names=http_unread_names(),
+            telegram=report.login,
+        )
         if report.login in {"unused", "not_configured"} and http_report.channels == 0:
             if report.login == "unused":
                 logger.info("No active Telegram feed is configured.")

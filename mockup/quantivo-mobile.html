@@ -18,16 +18,26 @@
             <button type="button" class="back" data-action="back" hidden>Back</button>
             <div class="mark">Quantivo</div>
             <div class="tabs bar-tabs" data-bar-scanners hidden>
-              <button type="button" data-action="scanner" data-scanner="mani" aria-pressed="true">Mani's Channel</button>
-              <button type="button" data-action="scanner" data-scanner="other">Another scanner</button>
+              <span class="scanner-tab">
+                <button type="button" data-action="scanner" data-scanner="mani" aria-pressed="true">Mani's Channel</button>
+                <button type="button" class="scanner-mute" data-action="mute-scanner" data-scanner="mani" aria-label="Mute Mani's Channel"></button>
+              </span>
+              <span class="scanner-tab">
+                <button type="button" data-action="scanner" data-scanner="other">Another scanner</button>
+                <button type="button" class="scanner-mute" data-action="mute-scanner" data-scanner="other" aria-label="Mute Another scanner"></button>
+              </span>
             </div>
+            <button type="button" class="live" data-action="links" aria-label="Live. Fyers is connected. Prices are live." hidden><span class="dot"></span>Live</button>
+            <button type="button" class="sound" data-action="sound" aria-label="Mute all sounds" hidden></button>
           </header>
+          <div class="links" data-links hidden></div>
           <nav class="menu-sheet" aria-label="Sections" hidden>
             <button type="button" data-action="go" data-go="home">Home</button>
             <button type="button" data-action="go" data-go="scanners">Scanners</button>
             <button type="button" data-action="go" data-go="orders">Orders</button>
             <button type="button" data-action="go" data-go="admin">Admin</button>
             <button type="button" data-action="go" data-go="account">Account</button>
+            <button type="button" data-action="go" data-go="settings">Settings</button>
           </nav>
           <div class="stage" data-mount></div>
           <nav class="appnav" aria-label="Sections" hidden>
@@ -36,6 +46,7 @@
             <button type="button" data-action="go" data-go="orders">Orders</button>
             <button type="button" data-action="go" data-go="admin">Admin</button>
             <button type="button" data-action="go" data-go="account">Account</button>
+            <button type="button" data-action="go" data-go="settings">Settings</button>
           </nav>
         </div>
       </article>
@@ -51,12 +62,16 @@
             <button type="button" data-action="go" data-go="orders">Orders</button>
             <button type="button" data-action="go" data-go="admin">Admin</button>
             <button type="button" data-action="go" data-go="account">Account</button>
+            <button type="button" data-action="go" data-go="settings">Settings</button>
           </nav>
           <div class="desk-main">
             <header class="bar">
               <button type="button" class="back" data-action="back" hidden>Back</button>
               <div class="mark desk-mark">Quantivo</div>
+              <button type="button" class="live" data-action="links" aria-label="Live. Fyers is connected. Prices are live." hidden><span class="dot"></span>Live</button>
+              <button type="button" class="sound" data-action="sound" aria-label="Mute all sounds" hidden></button>
             </header>
+            <div class="links" data-links hidden></div>
             <div class="stage" data-mount></div>
           </div>
         </div>
@@ -96,8 +111,18 @@
         <label class="field">Capital set aside (₹)
           <input data-risk="capital" inputmode="decimal" value="50000">
         </label>
-        <label class="field">Maximum loss per trade (₹)
+        <p class="meta">Size each trade by</p>
+        <div class="choice">
+          <button type="button" data-action="set-basis" data-basis="risk">Maximum loss</button>
+          <button type="button" data-action="set-basis" data-basis="amount">Fixed amount</button>
+        </div>
+        <label class="field" data-basis-field="risk">Maximum loss per trade (₹)
           <input data-risk="maxRisk" inputmode="decimal" value="500">
+          <span class="fine">Each trade risks this many rupees. The share count is this loss divided by the distance from the trigger to the stop.</span>
+        </label>
+        <label class="field" data-basis-field="amount" hidden>Fixed amount per trade (₹)
+          <input data-risk="tradeAmount" inputmode="decimal" value="">
+          <span class="fine">Each trade uses this many rupees. The share count is this amount divided by the trigger.</span>
         </label>
         <label class="field">Quantity cap
           <input data-risk="maxQty" inputmode="numeric" value="500">
@@ -112,7 +137,7 @@
         </div>
       </div>
       <p class="error" data-error="risk" hidden></p>
-      <p class="fine">Capital set aside is not the amount at risk. Quantity uses the maximum loss, and that loss cannot exceed the capital set aside.</p>
+      <p class="fine">Choose one of those two. The figure you enter cannot exceed the capital set aside. Capital set aside is not the share count.</p>
       <button type="button" class="primary" data-action="to-activate">Continue</button>
     </section>
     <section data-screen="activate" hidden>
@@ -137,8 +162,14 @@
     </section>
     <section data-screen="home" hidden>
       <div class="tabs" role="tablist" aria-label="Scanner">
-        <button type="button" data-action="scanner" data-scanner="mani" aria-pressed="true">Mani's Channel</button>
-        <button type="button" data-action="scanner" data-scanner="other">Another scanner</button>
+        <span class="scanner-tab">
+          <button type="button" data-action="scanner" data-scanner="mani" aria-pressed="true">Mani's Channel</button>
+          <button type="button" class="scanner-mute" data-action="mute-scanner" data-scanner="mani" aria-label="Mute Mani's Channel"></button>
+        </span>
+        <span class="scanner-tab">
+          <button type="button" data-action="scanner" data-scanner="other">Another scanner</button>
+          <button type="button" class="scanner-mute" data-action="mute-scanner" data-scanner="other" aria-label="Mute Another scanner"></button>
+        </span>
       </div>
       <div class="feed-head">
         <span class="mono" aria-hidden="true" data-home-mark data-home-heading>M</span>
@@ -146,6 +177,7 @@
           <h2 data-home-title data-home-heading>Mani's Channel</h2>
           <p class="meta" data-home-meta>Mani's · Equity, F&amp;O, and Commodity channels · Last publication 2 min ago</p>
           <p class="meta" data-broker-line></p>
+          <p class="fine">A new actionable call is spoken. The speaker at the top right is every scanner. The speaker beside a scanner name is that scanner.</p>
         </div>
       </div>
       <p class="fine" data-other-empty hidden>No channels yet. One tap above returns to a scanner you already hold.</p>
@@ -168,7 +200,7 @@
         <button type="button" class="primary" data-action="register-channel">Register for this channel</button>
       </div>
       <p class="fine">While this list is open, stored calls are read again every 5 seconds. The last traded price comes from one Fyers data socket on the server. A symbol with no recent tick reuses a quote for up to a minute. On a weekday from 09:15 to 15:30 IST a new Telegram post is stored about every 5 seconds. A buy missing its stop or target is completed from the next Telegram message when that message follows within 10 minutes.</p>
-      <p class="fine">Last LTP is the last traded price from Fyers for an NSE cash symbol. During the cash session the same line says LTP. The price is green when it is above the previous close and red when it is below, with that percent beside it. These review figures are samples. The price is not the trigger and does not change quantity. A stop or a target on the wrong side of the buy moves by a power of ten when the current price shows a missing zero or a slipped decimal. The row shows the trigger, the stop, and the targets. The final target is Last. T2 is shown only when a price sits between the first target and the last. The candlestick icon opens the session candles at 1 minute and 5 minutes. A finished minute is saved, and that day is not requested again. The minute still forming comes from the live price. Entry, Caution, Not valid, T1 trail, T2 trail, Final, and Stop are the price marks. The time on the chip is the minute of the one-minute bar. These review times are samples. A call that has touched the first target or the stop leaves Actionable, including Caution and a trail. A last price already through the first target or the stop leaves Actionable as well. That call is not an entry until a fresh call. Not valid, Final, and Stop leave too.</p>
+      <p class="fine">Last LTP is the last traded price from Fyers for an NSE cash symbol. During the cash session the same line says LTP. The price is green when it is above the previous close and red when it is below, with that percent beside it. These review figures are samples. The price is not the trigger and does not change quantity. A stop or a target on the wrong side of the buy moves by a power of ten when the current price shows a missing zero or a slipped decimal. When a post has a buy and is missing the stop or a target, that level says Waiting until the next message or a reply to the call supplies it. The row shows the trigger, the stop, the targets, and T1 RR for the first target. A PDL Sweep row also shows the desk's 7-day rate, the sweep time, the move from entry, the target gain, and a 1.5R hit when that feed sends them. When a last price is on the row, the move from entry is that price against the trigger. The feed's saved percent is used only when the last price is not in. The percent beside Last LTP stays the move from the previous close. A light before the speaker says Live, Last, Slow, or Off for the Fyers price connection. Tapping it lists Prices, Zerodha, and Calls. A line under the bar names an adapter only when that connection is down. An NSE cash name also shows a size: Large cap, Mid cap, Small cap, Micro cap, or Penny. Those sizes follow the Nifty lists, and the saved copy is read again from NSE when it is older than one day. The final target is Last. T2 is shown only when a price sits between the first target and the last. The candlestick icon opens the session candles at 1 minute and 5 minutes. A finished minute is saved, and that day is not requested again. The minute still forming comes from the live price. Entry, Caution, Not valid, T1 trail, T2 trail, Final, and Stop are the price marks. The time on the chip is the minute of the one-minute bar. These review times are samples. A call that has touched the first target or the stop leaves Actionable, including Caution and a trail. A last price already through the first target or the stop leaves Actionable as well. That call is not an entry until a fresh call. Not valid, Final, and Stop leave too.</p>
       <p class="fine">A signal is not an order. Nothing is sent unless you confirm it, and this build does not send orders.</p>
     </section>
     <section data-screen="detail" hidden>
@@ -199,7 +231,7 @@
     </section>
     <section data-screen="orders" hidden>
       <h2>Orders</h2>
-      <p class="fine">Saved orders for this account. Zerodha is not sent an order. The stop and targets stay inactive.</p>
+      <p class="fine">A fill and an active stop appear only after Zerodha reports them.</p>
       <div data-orders></div>
     </section>
     <section data-screen="account" hidden>
@@ -215,8 +247,18 @@
         <label class="field">Capital set aside (₹)
           <input data-risk="capital" inputmode="decimal" value="50000">
         </label>
-        <label class="field">Maximum loss per trade (₹)
+        <p class="meta">Size each trade by</p>
+        <div class="choice">
+          <button type="button" data-action="set-basis" data-basis="risk">Maximum loss</button>
+          <button type="button" data-action="set-basis" data-basis="amount">Fixed amount</button>
+        </div>
+        <label class="field" data-basis-field="risk">Maximum loss per trade (₹)
           <input data-risk="maxRisk" inputmode="decimal" value="500">
+          <span class="fine">Each trade risks this many rupees. The share count is this loss divided by the distance from the trigger to the stop.</span>
+        </label>
+        <label class="field" data-basis-field="amount" hidden>Fixed amount per trade (₹)
+          <input data-risk="tradeAmount" inputmode="decimal" value="">
+          <span class="fine">Each trade uses this many rupees. The share count is this amount divided by the trigger.</span>
         </label>
         <label class="field">Quantity cap
           <input data-risk="maxQty" inputmode="numeric" value="500">
@@ -231,12 +273,30 @@
         </div>
       </div>
       <p class="error" data-error="risk" hidden></p>
-      <p class="fine">Capital set aside is not the amount at risk. Quantity uses the maximum loss, and that loss cannot exceed the capital set aside.</p>
+      <p class="fine">Choose one of those two. The figure you enter cannot exceed the capital set aside. Capital set aside is not the share count.</p>
+      <button type="button" class="primary" data-action="save-account">Save account</button>
+      <p class="result" data-account-saved hidden>Saved. The next call uses this quantity.</p>
       <h3>Zerodha</h3>
       <p>Not signed in.</p>
-      <p class="fine">Sign in on Zerodha. The session lasts until 6:00 AM IST and is not refreshed. Sign in again after that. This build does not send an order.</p>
+      <p class="fine">Sign in on Zerodha. The session lasts until 6:00 AM IST and is not refreshed. Sign in again after that. After the Zerodha window closes, Account reads the session again and shows the equity margin available. That amount is read through the egress. This build does not send an order.</p>
       <button type="button" class="primary" data-action="broker">Sign in on Zerodha</button>
       <button type="button" class="ghost" data-action="logout">Log out</button>
+    </section>
+    <section data-screen="settings" hidden>
+      <h2>Settings</h2>
+      <h3>Sounds</h3>
+      <p class="meta">A new actionable call is spoken while the list is open. The speaker at the top right turns every scanner off. The speaker beside a scanner name turns that scanner off.</p>
+      <div class="sound-row"><span>All scanners</span><button type="button" class="switch" data-action="sound" aria-label="All scanners"></button></div>
+      <div class="sound-row"><span>Mani's Channel</span><button type="button" class="switch" data-action="mute-scanner" data-scanner="mani" aria-label="Mani's Channel"></button></div>
+      <div class="sound-row"><span>Another scanner</span><button type="button" class="switch" data-action="mute-scanner" data-scanner="other" aria-label="Another scanner"></button></div>
+      <h3>Voice</h3>
+      <p class="meta" data-voice-line>This phone speaks with Microsoft David. Play sample says one line.</p>
+      <button type="button" class="primary" data-action="preview-voice">Play sample</button>
+      <div class="choice">
+        <button type="button" data-action="set-voice" data-voice="Microsoft David">Microsoft David · English (United States)</button>
+        <button type="button" data-action="set-voice" data-voice="Microsoft Mark">Microsoft Mark · English (United States)</button>
+        <button type="button" data-action="set-voice" data-voice="Microsoft Zira">Microsoft Zira · English (United States)</button>
+      </div>
     </section>
     <section data-screen="admin" hidden>
       <h2>Admin configuration</h2>
@@ -532,6 +592,96 @@
   min-height: 48px;
   padding: 0;
 }
+#qm-app .live {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  min-width: 48px;
+  height: 48px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 800;
+  font-size: 0.8rem;
+}
+#qm-app .live .dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #16804a;
+}
+#qm-app .links {
+  background: #fffdf8;
+  border-bottom: 1px solid light-dark(#e4dccf, #2c2822);
+  padding: 4px 16px 8px;
+}
+#qm-app .links p { margin: 8px 0; }
+#qm-app .links strong { display: block; }
+#qm-app .sound {
+  margin-left: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#qm-app .scanner-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+#qm-app .scanner-mute {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#qm-app .sound .when-off, #qm-app .scanner-mute .when-off { display: none; }
+#qm-app .sound[aria-pressed="true"] .when-on,
+#qm-app .scanner-mute[aria-pressed="true"] .when-on { display: none; }
+#qm-app .sound[aria-pressed="true"] .when-off,
+#qm-app .scanner-mute[aria-pressed="true"] .when-off { display: block; }
+#qm-app .sound-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  border-bottom: 1px solid light-dark(#e4dccf, #2c2822);
+  font-weight: 700;
+}
+#qm-app .switch {
+  width: 44px;
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  background: #0d5c48;
+  position: relative;
+  padding: 0;
+}
+#qm-app .switch::after {
+  content: "";
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  top: 2px;
+  left: 20px;
+}
+#qm-app .switch[aria-pressed="true"] { background: #cfc6b6; }
+#qm-app .switch[aria-pressed="true"]::after { left: 2px; }
 #qm-app .menu-sheet {
   display: flex;
   flex-direction: column;
@@ -860,7 +1010,7 @@
   height: 1.1rem;
   padding: 0;
 }
-#qm-app [data-screen="account"] > h3 { margin-top: 16px; }
+#qm-app [data-screen="account"] > h3, #qm-app [data-screen="settings"] > h3 { margin-top: 16px; }
 #qm-app .warn {
   margin: 10px 0;
   color: light-dark(#6d4e12, #e6c98a);
@@ -897,16 +1047,16 @@
     { key: "commodity", label: "Commodity" }
   ];
   var signals = [
-    { symbol: "TCS", channel: "equity", horizon: "Intraday to 7 days", segment: "Equity", exchange: "NSE", lot: 1, side: "SELL", product: "MIS", trigger: 4100, stop: 4145, targets: [["T1", 4040]], ltp: 4088, change: -0.42, age: "2 min ago", ageMin: 2, stored: "active", note: "Sample signal for development. Not a market recommendation." },
+    { symbol: "TCS", channel: "equity", horizon: "Intraday to 7 days", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "SELL", product: "MIS", trigger: 4100, stop: 4145, targets: [["T1", 4040]], ltp: 4088, change: -0.42, age: "2 min ago", ageMin: 2, stored: "active", note: "Sample signal for development. Not a market recommendation." },
     { symbol: "NIFTY 24500 CE", channel: "fno", horizon: "Intraday", segment: "F&O", exchange: "NFO", lot: 25, side: "BUY", product: "MIS", trigger: 180, stop: 150, targets: [["T1", 220]], age: "3 min ago", ageMin: 3, stored: "active", note: "Sample option call. The F&O channel writes this horizon as Intraday, not Intraday to 7 days." },
-    { symbol: "RELIANCE", channel: "equity", horizon: "Short term", segment: "Equity", exchange: "NSE", lot: 1, side: "BUY", product: "MIS", trigger: 2450, stop: 2432, targets: [["T1", 2474], ["T2", 2490]], ltp: 2456, change: 0.85, age: "4 min ago", ageMin: 4, stored: "active", mark: { code: "entry", label: "Entry 10:06", title: "Sample minute. A one-minute candle closed through the trigger at this time." }, note: "Sample signal for development. Not a market recommendation." },
+    { symbol: "RELIANCE", channel: "equity", horizon: "Short term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "MIS", trigger: 2450, stop: 2432, targets: [["T1", 2474], ["T2", 2490]], ltp: 2456, change: 0.85, age: "4 min ago", ageMin: 4, stored: "active", mark: { code: "entry", label: "Entry 10:06", title: "Sample minute. A one-minute candle closed through the trigger at this time." }, note: "Sample signal for development. Not a market recommendation." },
     { symbol: "CRUDEOIL", channel: "commodity", horizon: "Positional", segment: "Commodity", exchange: "MCX", lot: 10, side: "BUY", product: "MIS", trigger: 6200, stop: 6150, targets: [["T1", 6300]], age: "8 min ago", ageMin: 8, stored: "active", note: "Sample commodity call. This channel calls the horizon Positional." },
-    { symbol: "LT", channel: "equity", horizon: "Long term", segment: "Equity", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 3640, stop: 3590, targets: [["T1", 3710]], ltp: 3652, change: 0.33, age: "12 min ago", ageMin: 12, stored: "active", mark: { code: "caution", label: "Caution 10:14", title: "Sample minute. The stop was touched and there is no entry yet." }, note: "Sample signal for development. Not a market recommendation." },
-    { symbol: "SBIN", channel: "equity", horizon: "Long term", segment: "Equity", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 820, stop: 808, targets: [["T1", 836]], ltp: 812, change: -0.18, age: "30 min ago", ageMin: 30, stored: "withdrawn", mark: { code: "not_valid", label: "Not valid", title: "Sample. The window ended with no one-minute close through the trigger." }, note: "Sample signal for development. Not a market recommendation." },
-    { symbol: "HDFCBANK", channel: "equity", horizon: "Intraday to 7 days", segment: "Equity", exchange: "NSE", lot: 1, side: "BUY", product: "MIS", trigger: 1650, stop: 1635, targets: [["T1", 1675], ["T2", 1690]], ltp: 1644, change: -0.61, age: "45 min ago", ageMin: 45, stored: "active", mark: { code: "t1_trail", label: "T1 trail 10:31", title: "Sample minute. T1 was touched and a later target remains." }, note: "Sample signal for development. Not a market recommendation." },
-    { symbol: "INFY", channel: "equity", horizon: "Short term", segment: "Equity", exchange: "NSE", lot: 1, side: "BUY", product: "MIS", trigger: 1850, stop: 1832, targets: [["T1", 1874], ["T2", 1890], ["T3", 1910]], ltp: 1861, change: 1.12, age: "3 hr ago", ageMin: 180, stored: "expired", mark: { code: "t2_trail", label: "T2 trail 12:05", title: "Sample minute. T2 was touched and a later target remains." }, note: "Sample signal for development. Not a market recommendation." },
-    { symbol: "ITC", channel: "equity", horizon: "Short term", segment: "Equity", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 480, stop: 470, targets: [["T1", 492]], ltp: 493, change: 1.48, age: "2 hr ago", ageMin: 120, stored: "active", mark: { code: "final", label: "Final 11:40", title: "Sample minute. The last target was touched. That is the exit." }, note: "Sample signal for development. Not a market recommendation." },
-    { symbol: "TITAN", channel: "equity", horizon: "Long term", segment: "Equity", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 3400, stop: 3360, targets: [["T1", 3480]], ltp: 3355, change: -1.32, age: "2 hr ago", ageMin: 120, stored: "active", mark: { code: "stop", label: "Stop 11:52", title: "Sample minute. The stop was touched after entry. That is the exit." }, note: "Sample signal for development. Not a market recommendation." }
+    { symbol: "LT", channel: "equity", horizon: "Long term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 3640, stop: 3590, targets: [["T1", 3710]], ltp: 3652, change: 0.33, age: "12 min ago", ageMin: 12, stored: "active", mark: { code: "caution", label: "Caution 10:14", title: "Sample minute. The stop was touched and there is no entry yet." }, note: "Sample signal for development. Not a market recommendation." },
+    { symbol: "SBIN", channel: "equity", horizon: "Long term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 820, stop: 808, targets: [["T1", 836]], ltp: 812, change: -0.18, age: "30 min ago", ageMin: 30, stored: "withdrawn", mark: { code: "not_valid", label: "Not valid", title: "Sample. The window ended with no one-minute close through the trigger." }, note: "Sample signal for development. Not a market recommendation." },
+    { symbol: "HDFCBANK", channel: "equity", horizon: "Intraday to 7 days", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "MIS", trigger: 1650, stop: 1635, targets: [["T1", 1675], ["T2", 1690]], ltp: 1644, change: -0.61, age: "45 min ago", ageMin: 45, stored: "active", mark: { code: "t1_trail", label: "T1 trail 10:31", title: "Sample minute. T1 was touched and a later target remains." }, note: "Sample signal for development. Not a market recommendation." },
+    { symbol: "INFY", channel: "equity", horizon: "Short term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "MIS", trigger: 1850, stop: 1832, targets: [["T1", 1874], ["T2", 1890], ["T3", 1910]], ltp: 1861, change: 1.12, age: "3 hr ago", ageMin: 180, stored: "expired", mark: { code: "t2_trail", label: "T2 trail 12:05", title: "Sample minute. T2 was touched and a later target remains." }, note: "Sample signal for development. Not a market recommendation." },
+    { symbol: "ITC", channel: "equity", horizon: "Short term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 480, stop: 470, targets: [["T1", 492]], ltp: 493, change: 1.48, age: "2 hr ago", ageMin: 120, stored: "active", mark: { code: "final", label: "Final 11:40", title: "Sample minute. The last target was touched. That is the exit." }, note: "Sample signal for development. Not a market recommendation." },
+    { symbol: "TITAN", channel: "equity", horizon: "Long term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 3400, stop: 3360, targets: [["T1", 3480]], ltp: 3355, change: -1.32, age: "2 hr ago", ageMin: 120, stored: "active", mark: { code: "stop", label: "Stop 11:52", title: "Sample minute. The stop was touched after entry. That is the exit." }, note: "Sample signal for development. Not a market recommendation." }
   ];
   var warnings = {
     stale: "This signal is stale. Quantivo will not treat it as executable.",
@@ -937,8 +1087,13 @@
     adminNotice: "",
     adminWarn: "",
     signedOut: false,
+    accountSaved: false,
+    soundMuted: false,
+    linksOpen: false,
+    scannerMuted: {},
+    voice: "Microsoft David",
     menuOpen: false,
-    risk: { capital: "50000", maxRisk: "500", maxQty: "500", exposure: "200000", mis: true, cnc: true },
+    risk: { capital: "50000", maxRisk: "500", maxQty: "500", exposure: "200000", mis: true, cnc: true, basis: "risk", tradeAmount: "" },
     errors: { number: "", code: "", risk: "" }
   };
 
@@ -973,6 +1128,7 @@
     var maxRisk = numberOf(state.risk.maxRisk);
     var maxQty = numberOf(state.risk.maxQty);
     var exposure = numberOf(state.risk.exposure);
+    var tradeAmount = numberOf(state.risk.tradeAmount);
     var products = [];
     if (state.risk.mis) products.push("MIS");
     if (state.risk.cnc) products.push("CNC");
@@ -980,10 +1136,12 @@
     if (!(capital > 0)) error = "Capital set aside must be greater than zero.";
     else if (!(maxRisk > 0)) error = "Maximum loss per trade must be greater than zero.";
     else if (maxRisk > capital) error = "Maximum loss cannot exceed the capital set aside.";
+    else if (state.risk.basis === "amount" && !(tradeAmount > 0)) error = "Enter the fixed amount for each trade.";
+    else if (state.risk.basis === "amount" && tradeAmount > capital) error = "The fixed amount cannot exceed the capital set aside.";
     else if (!/^\d+$/.test(state.risk.maxQty) || !(maxQty >= 1)) error = "Quantity cap must be a whole number of at least 1.";
     else if (!(exposure > 0)) error = "Exposure cap must be greater than zero.";
     else if (!products.length) error = "Allow at least one of MIS or CNC.";
-    return { ok: !error, error: error, capital: capital, maxRisk: maxRisk, maxQty: maxQty, exposure: exposure, products: products };
+    return { ok: !error, error: error, capital: capital, maxRisk: maxRisk, maxQty: maxQty, exposure: exposure, products: products, basis: state.risk.basis, tradeAmount: tradeAmount };
   }
   function floorToLot(quantity, lot) {
     if (quantity < lot) return 0;
@@ -994,11 +1152,16 @@
     var lot = signal.lot || 1;
     var per = Math.abs(signal.trigger - signal.stop);
     if (!profile.ok) return { ok: false, per: per, lot: lot, quantity: null, reason: profile.error, profile: profile };
-    var fromRisk = floorToLot(Math.floor(profile.maxRisk / per), lot);
-    if (fromRisk < lot) {
-      return { ok: false, per: per, lot: lot, quantity: 0, reason: "One lot is " + lot + ". The loss for that lot is " + rupee(per * lot) + ", which is above the maximum loss, so the quantity is none.", profile: profile };
+    var fromSize = profile.basis === "amount"
+      ? floorToLot(Math.floor(profile.tradeAmount / signal.trigger), lot)
+      : floorToLot(Math.floor(profile.maxRisk / per), lot);
+    if (fromSize < lot) {
+      var tooSmall = profile.basis === "amount"
+        ? "One lot costs " + rupee(signal.trigger * lot) + ", which is more than the fixed amount, so the quantity is none."
+        : "One lot is " + lot + ". The loss for that lot is " + rupee(per * lot) + ", which is above the maximum loss, so the quantity is none.";
+      return { ok: false, per: per, lot: lot, quantity: 0, reason: tooSmall, profile: profile };
     }
-    var quantity = Math.min(fromRisk, floorToLot(profile.maxQty, lot), floorToLot(Math.floor(profile.exposure / signal.trigger), lot));
+    var quantity = Math.min(fromSize, floorToLot(profile.maxQty, lot), floorToLot(Math.floor(profile.exposure / signal.trigger), lot));
     if (quantity < lot) {
       return { ok: false, per: per, lot: lot, quantity: 0, reason: "The quantity cap or exposure cap does not allow one lot of " + lot + ".", profile: profile };
     }
@@ -1043,7 +1206,7 @@
     return signals.filter(function (item) { return item.symbol === symbol; })[0];
   }
   function inApp() {
-    return state.screen === "home" || state.screen === "detail" || state.screen === "scanners" || state.screen === "orders" || state.screen === "account";
+    return state.screen === "home" || state.screen === "detail" || state.screen === "scanners" || state.screen === "orders" || state.screen === "account" || state.screen === "settings";
   }
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -1061,6 +1224,15 @@
     state.errors[key] = message;
   }
 
+  function capBit(signal) {
+    return signal.cap ? signal.cap + " · " : "";
+  }
+  function t1RiskReward(signal) {
+    if (!signal.targets || !signal.targets.length || signal.stop == null) return "";
+    var risk = Math.abs(signal.trigger - signal.stop);
+    if (!(risk > 0)) return "";
+    return " · T1 RR " + (Math.abs(signal.targets[0][1] - signal.trigger) / risk).toFixed(2);
+  }
   function shownTargets(targets) {
     if (!targets || !targets.length) return [];
     if (targets.length === 1) return [{ label: "Last", price: targets[0][1] }];
@@ -1235,7 +1407,7 @@
       head.appendChild(document.createTextNode(" "));
       head.appendChild(side);
       head.appendChild(guideMark(signal, status));
-      var meta = el("span", "sub", signal.horizon + " · " + channelLabel(signal.channel) + " · " + signal.exchange + " · lot " + signal.lot + " · " + signal.age);
+      var meta = el("span", "sub", capBit(signal) + signal.horizon + " · " + channelLabel(signal.channel) + " · " + signal.exchange + " · lot " + signal.lot + " · " + signal.age);
       button.appendChild(head);
       button.appendChild(meta);
       var meta = el("span", "meta");
@@ -1243,7 +1415,7 @@
         meta.appendChild(ltpBits(signal));
         meta.appendChild(document.createTextNode(" · "));
       }
-      meta.appendChild(document.createTextNode("Trigger " + price(signal.trigger) + " · Stop " + price(signal.stop) + shownTargets(signal.targets).map(function (target) { return " · " + target.label + " " + price(target.price); }).join("")));
+      meta.appendChild(document.createTextNode("Trigger " + price(signal.trigger) + " · Stop " + price(signal.stop) + shownTargets(signal.targets).map(function (target) { return " · " + target.label + " " + price(target.price); }).join("") + t1RiskReward(signal)));
       button.appendChild(meta);
       var quoted = quote(signal);
       var qty = el("span", "qty");
@@ -1286,7 +1458,7 @@
       detailStars.title = signal.starHint || "The desk's 7-day target touch rating.";
       host.appendChild(detailStars);
     }
-    host.appendChild(el("p", "side " + (signal.side === "BUY" ? "buy" : "sell"), (signal.side === "BUY" ? "Buy" : "Sell") + " · " + signal.horizon + " · " + channelLabel(signal.channel) + " · " + signal.exchange + " · lot " + signal.lot + " · " + signal.product + " · " + status.charAt(0).toUpperCase() + status.slice(1)));
+    host.appendChild(el("p", "side " + (signal.side === "BUY" ? "buy" : "sell"), (signal.side === "BUY" ? "Buy" : "Sell") + " · " + capBit(signal) + signal.horizon + " · " + channelLabel(signal.channel) + " · " + signal.exchange + " · lot " + signal.lot + " · " + signal.product + " · " + status.charAt(0).toUpperCase() + status.slice(1)));
     if (warnings[status]) {
       host.appendChild(el("p", "warn", warnings[status]));
       if (status === "stale") host.appendChild(el("p", "fine", "Published " + signal.age + ". This horizon is past the clock set on Admin."));
@@ -1323,6 +1495,7 @@
     qFacts.appendChild(fact("Notional", quoted.ok ? rupee(signal.trigger * quantity) : "—"));
     qFacts.appendChild(fact("Capital set aside", profile.ok ? rupee(profile.capital) : state.risk.capital));
     qFacts.appendChild(fact("Maximum loss", profile.ok ? rupee(profile.maxRisk) : state.risk.maxRisk));
+    if (state.risk.basis === "amount") qFacts.appendChild(fact("Fixed amount", profile.ok ? rupee(profile.tradeAmount) : state.risk.tradeAmount));
     quantivo.appendChild(qFacts);
     var sizing = quoted;
     if (state.draft) {
@@ -1366,7 +1539,9 @@
       if (qtyReason) quantivo.appendChild(el("p", "warn", qtyReason));
     }
     if (!quoted.ok) quantivo.appendChild(el("p", "warn", quoted.reason));
-    quantivo.appendChild(el("p", "fine", "Suggested quantity = floor(maximum rupee risk / per-share risk), then rounded down to the lot size and capped. Capital allocation is cash set aside, not the amount at risk."));
+    quantivo.appendChild(el("p", "fine", state.risk.basis === "amount"
+      ? "Suggested quantity = floor(fixed amount / trigger), then rounded down to the lot size and capped. Capital set aside is not that amount."
+      : "Suggested quantity = floor(maximum rupee risk / per-share risk), then rounded down to the lot size and capped. Capital allocation is cash set aside, not the amount at risk."));
     quantivo.appendChild(el("p", "fine", "Another whole number of lots can be entered while the call can be confirmed. When Zerodha is signed in, the quantity is kept only if Zerodha shows enough margin."));
     split.appendChild(provider);
     split.appendChild(quantivo);
@@ -1384,6 +1559,17 @@
         productChoice.appendChild(productButton);
       });
       host.appendChild(productChoice);
+      host.appendChild(el("p", "label", "Order"));
+      var orderChoice = el("div", "choice");
+      [["MARKET", "Market"], ["LIMIT", "Limit"]].forEach(function (pair) {
+        var orderButton = document.createElement("button");
+        orderButton.type = "button";
+        orderButton.setAttribute("aria-pressed", pair[0] === "MARKET" ? "true" : "false");
+        orderButton.textContent = pair[1];
+        orderChoice.appendChild(orderButton);
+      });
+      host.appendChild(orderChoice);
+      host.appendChild(el("p", "fine", "Market is the default. Zerodha protection is 1%. The trigger is not the fill price. Outside the cash session the order is saved only and is not an after-market order. This build does not send an order."));
     }
     host.appendChild(el("h3", "", "Broker"));
     host.appendChild(el("p", "lead", state.broker === "connected"
@@ -1439,6 +1625,14 @@
         host.appendChild(confirm);
       }
     }
+  }
+
+  function paintSpeaker(button, size) {
+    if (button.querySelector("svg")) return;
+    var px = size || 22;
+    button.innerHTML =
+      '<svg class="when-on" width="' + px + '" height="' + px + '" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.2 9.1h3.2L11 5.2v13.6l-4.6-3.9H3.2a1 1 0 0 1-1-1v-3.8a1 1 0 0 1 1-1z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M15.4 9.2a3.1 3.1 0 0 1 0 5.6"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M17.8 6.8a6.2 6.2 0 0 1 0 10.4"/></svg>' +
+      '<svg class="when-off" width="' + px + '" height="' + px + '" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.2 9.1h3.2L11 5.2v13.6l-4.6-3.9H3.2a1 1 0 0 1-1-1v-3.8a1 1 0 0 1 1-1z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M16 8.4l5.2 7.2M21.2 8.4L16 15.6"/></svg>';
   }
 
   function paint() {
@@ -1505,6 +1699,12 @@
       var key = input.getAttribute("data-risk");
       if (input !== document.activeElement) input.value = state.risk[key];
     });
+    root.querySelectorAll("[data-basis]").forEach(function (button) {
+      button.setAttribute("aria-pressed", button.getAttribute("data-basis") === state.risk.basis ? "true" : "false");
+    });
+    root.querySelectorAll("[data-basis-field]").forEach(function (node) {
+      node.hidden = node.getAttribute("data-basis-field") !== state.risk.basis;
+    });
     root.querySelectorAll("[data-allow]").forEach(function (input) {
       var key = input.getAttribute("data-allow") === "MIS" ? "mis" : "cnc";
       input.checked = !!state.risk[key];
@@ -1514,6 +1714,50 @@
     });
     root.querySelectorAll("[data-signed-out]").forEach(function (node) {
       node.hidden = !state.signedOut;
+    });
+    root.querySelectorAll("[data-account-saved]").forEach(function (node) {
+      node.hidden = !state.accountSaved;
+    });
+    root.querySelectorAll("[data-action='links']").forEach(function (button) {
+      button.hidden = !app;
+    });
+    root.querySelectorAll("[data-links]").forEach(function (panel) {
+      panel.hidden = !app || !state.linksOpen || state.menuOpen;
+      panel.replaceChildren();
+      [
+        ["Prices · Live", "Fyers is connected. Prices are live."],
+        ["Zerodha · In", "Zerodha is signed in until 6:00 AM IST. Margin uses that session."],
+        ["Calls · In", "New calls are coming in."]
+      ].forEach(function (row) {
+        var item = el("p", "", "");
+        item.appendChild(el("strong", "", row[0]));
+        item.appendChild(document.createTextNode(row[1]));
+        panel.appendChild(item);
+      });
+    });
+    root.querySelectorAll("[data-action='sound']").forEach(function (button) {
+      button.hidden = button.classList.contains("sound") && !app;
+      button.setAttribute("aria-pressed", state.soundMuted ? "true" : "false");
+      if (!button.classList.contains("switch")) {
+        button.setAttribute("aria-label", state.soundMuted ? "Unmute all sounds" : "Mute all sounds");
+        paintSpeaker(button);
+      }
+    });
+    root.querySelectorAll("[data-action='mute-scanner']").forEach(function (button) {
+      var id = button.getAttribute("data-scanner");
+      var muted = !!state.scannerMuted[id];
+      var name = id === "mani" ? "Mani's Channel" : "Another scanner";
+      button.setAttribute("aria-pressed", muted ? "true" : "false");
+      if (!button.classList.contains("switch")) {
+        button.setAttribute("aria-label", (muted ? "Unmute " : "Mute ") + name);
+        paintSpeaker(button, 16);
+      }
+    });
+    root.querySelectorAll("[data-action='set-voice']").forEach(function (button) {
+      button.setAttribute("aria-pressed", button.getAttribute("data-voice") === state.voice ? "true" : "false");
+    });
+    root.querySelectorAll("[data-voice-line]").forEach(function (node) {
+      node.textContent = "This phone speaks with " + state.voice + ". Play sample says one line.";
     });
     root.querySelectorAll("[data-error]").forEach(function (node) {
       var message = state.errors[node.getAttribute("data-error")] || "";
@@ -1657,11 +1901,13 @@
       var key = input.getAttribute("data-risk");
       state.risk[key] = key === "maxQty" ? input.value.replace(/\D/g, "") : input.value.replace(/[^\d.]/g, "");
       state.errors.risk = parsedRisk().error;
+      state.accountSaved = false;
       paint();
     }
     if (input.matches("[data-allow]")) {
       state.risk[input.getAttribute("data-allow") === "MIS" ? "mis" : "cnc"] = input.checked;
       state.errors.risk = parsedRisk().error;
+      state.accountSaved = false;
       paint();
     }
   });
@@ -1670,6 +1916,50 @@
     var button = event.target.closest("[data-action]");
     if (!button || !root.contains(button)) return;
     var action = button.getAttribute("data-action");
+    if (action === "set-basis") {
+      state.risk.basis = button.getAttribute("data-basis") === "amount" ? "amount" : "risk";
+      state.errors.risk = parsedRisk().error;
+      state.accountSaved = false;
+      paint();
+      return;
+    }
+    if (action === "save-account") {
+      var savedProfile = parsedRisk();
+      state.errors.risk = savedProfile.error;
+      state.accountSaved = savedProfile.ok;
+      paint();
+      return;
+    }
+    if (action === "links") {
+      state.linksOpen = !state.linksOpen;
+      paint();
+      return;
+    }
+    if (action === "sound") {
+      state.soundMuted = !state.soundMuted;
+      paint();
+      return;
+    }
+    if (action === "mute-scanner") {
+      var mutedScanner = button.getAttribute("data-scanner");
+      state.scannerMuted[mutedScanner] = !state.scannerMuted[mutedScanner];
+      paint();
+      return;
+    }
+    if (action === "set-voice") {
+      state.voice = button.getAttribute("data-voice");
+      paint();
+      return;
+    }
+    if (action === "preview-voice") {
+      if (window.speechSynthesis) {
+        var sample = new SpeechSynthesisUtterance("Buy HDFCLIFE. Mani's Channel.");
+        var match = speechSynthesis.getVoices().filter(function (voice) { return voice.name === state.voice; })[0];
+        if (match) sample.voice = match;
+        speechSynthesis.speak(sample);
+      }
+      return;
+    }
     if (action === "request-code") {
       state.mobile = state.mobile.replace(/\D/g, "");
       if (!/^[6-9]\d{9}$/.test(state.mobile)) {

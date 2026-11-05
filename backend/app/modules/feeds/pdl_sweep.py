@@ -6,7 +6,8 @@ import logging
 import os
 import re
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -30,7 +31,20 @@ _HIT_LINE = re.compile(r"^target_hit=(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$", re.MUL
 _STARS_LINE = re.compile(r"^stars=([1-5])$", re.MULTILINE)
 _RATE_LINE = re.compile(r"^hit_rate=(\d{1,3})$", re.MULTILINE)
 _HISTORY_LINE = re.compile(r"^history=(\d+)/(\d+)$", re.MULTILINE)
-_HIDDEN_NOTE = ("target_hit=", "stars=", "hit_rate=", "history=")
+_HIDDEN_NOTE = (
+    "target_hit=",
+    "stars=",
+    "hit_rate=",
+    "history=",
+    "sweep=",
+    "from_entry=",
+    "target_gain=",
+    "target_15_hit=",
+)
+_SWEEP_LINE = re.compile(r"^sweep=(\d{2}:\d{2})$", re.MULTILINE)
+_FROM_LINE = re.compile(r"^from_entry=([+-]\d+\.\d{2})$", re.MULTILINE)
+_GAIN_LINE = re.compile(r"^target_gain=([+-]\d+\.\d{2})$", re.MULTILINE)
+_EARLY_LINE = re.compile(r"^target_15_hit=(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$", re.MULTILINE)
 _FINAL_HINT = "The last target was touched in this minute. That is the exit."
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -55,6 +69,19 @@ def calls_from_payload(payload: object, *, channel: SourceChannel) -> list[Norma
     return drafts
 
 
+_HTTP_UNREAD = 0
+_HTTP_UNREAD_NAMES: list[str] = []
+_FAILED: dict = {}
+
+
+def http_unread() -> int:
+    return _HTTP_UNREAD
+
+
+def http_unread_names() -> list[str]:
+    return list(_HTTP_UNREAD_NAMES)
+
+
 def poll_http_feeds(
     db: Session,
     fetch,
@@ -64,10 +91,15 @@ def poll_http_feeds(
 ) -> PollReport:
     """GET each active HTTP feed when its interval is due. Only a PDL body is stored."""
 
+    global _HTTP_UNREAD, _HTTP_UNREAD_NAMES
     feeds = db.scalars(
         select(SourceFeed).where(SourceFeed.kind == "http_api", SourceFeed.status == "active")
     ).all()
+    current = {feed.id for feed in feeds}
+    for gone in [key for key in _FAILED if key not in current]:
+        del _FAILED[gone]
     if not feeds:
+        _remember_failures()
         return PollReport("unused", 0, 0, 0, 0, 0)
     created = unchanged = revised = skipped = 0
     for feed in feeds:
@@ -82,8 +114,10 @@ def poll_http_feeds(
             continue
         url = str(options.get("url") or "")
         headers = _auth_header(options.get("auth_env"))
+        name = _scanner_name(db, channel)
         if headers is None:
             skipped += 1
+            _FAILED[feed.id] = name
             last_polled[feed.id] = now
             continue
         try:
@@ -91,12 +125,15 @@ def poll_http_feeds(
         except Exception:
             logger.warning("http feed unread host=%s", _host(url))
             skipped += 1
+            _FAILED[feed.id] = name
             continue
         last_polled[feed.id] = now
         if not isinstance(payload, dict) or ("today" not in payload and "history" not in payload):
             logger.info("http feed skipped host=%s reason=not_pdl_sweep", _host(url))
             skipped += 1
+            _FAILED[feed.id] = name
             continue
+        _FAILED.pop(feed.id, None)
         tally = {"created": 0, "unchanged": 0, "revised": 0, "skipped": 0}
         for draft in calls_from_payload(payload, channel=channel):
             outcome = ingest(
@@ -115,7 +152,27 @@ def poll_http_feeds(
         unchanged += tally["unchanged"]
         revised += tally["revised"]
         skipped += tally["skipped"]
+    _remember_failures()
     return PollReport("used", len(feeds), created, unchanged, revised, skipped)
+
+
+def _remember_failures() -> None:
+    global _HTTP_UNREAD, _HTTP_UNREAD_NAMES
+    names: list[str] = []
+    for name in _FAILED.values():
+        if name not in names:
+            names.append(name)
+    _HTTP_UNREAD = len(_FAILED)
+    _HTTP_UNREAD_NAMES = names
+
+
+def _scanner_name(db: Session, channel: SourceChannel) -> str:
+    from app.modules.scanners.models import Scanner
+
+    scanner = db.get(Scanner, channel.scanner_id)
+    if scanner is None or not str(scanner.name).strip():
+        return "Q Scanner"
+    return str(scanner.name).strip()
 
 
 def _call(row: object, *, channel: SourceChannel) -> NormalizedSignal | None:
@@ -185,6 +242,36 @@ def outcome_guide(
     return "final", label, _FINAL_HINT
 
 
+@dataclass(frozen=True)
+class DeskFacts:
+    hit_rate: int | None = None
+    sweep_time: str | None = None
+    from_entry_percent: str | None = None
+    target_gain_percent: str | None = None
+    earlier_hit_label: str | None = None
+
+
+def desk_facts(note: str | None, *, now: datetime | None = None) -> DeskFacts:
+    """Desk columns this app shows beside the call. Missing lines stay off."""
+
+    rate = _RATE_LINE.search(note or "")
+    sweep = _SWEEP_LINE.search(note or "")
+    move = _FROM_LINE.search(note or "")
+    gain = _GAIN_LINE.search(note or "")
+    early = _EARLY_LINE.search(note or "")
+    earlier = None
+    if early is not None:
+        hit_day = date.fromisoformat(early.group(1))
+        earlier = f"1.5R {_when(hit_day, early.group(2), now)}"
+    return DeskFacts(
+        hit_rate=None if rate is None else int(rate.group(1)),
+        sweep_time=None if sweep is None else sweep.group(1),
+        from_entry_percent=None if move is None else move.group(1),
+        target_gain_percent=None if gain is None else gain.group(1),
+        earlier_hit_label=earlier,
+    )
+
+
 def desk_stars(note: str | None) -> tuple[int, str] | None:
     """The desk's 1 to 5 mark. None when this row did not send one."""
 
@@ -232,6 +319,21 @@ def _note(row: dict) -> str | None:
     trades = _count(row.get("history_trades"))
     if hits is not None and trades is not None and trades > 0:
         lines.append(f"history={hits}/{trades}")
+    sweep = _hhmm(str(row.get("sweep_time") or ""))
+    if sweep is not None:
+        lines.append(f"sweep={sweep[0]:02d}:{sweep[1]:02d}")
+    move = _signed_percent(row.get("change_from_entry_pct"))
+    if move is not None:
+        lines.append(f"from_entry={move}")
+    gain = _signed_percent(row.get("target_gain_pct"))
+    if gain is not None:
+        lines.append(f"target_gain={gain}")
+    early_day = _day(row.get("target_15_hit_date"))
+    early_clock = _hhmm(str(row.get("target_15_hit_time") or ""))
+    if early_day is not None and early_clock is not None:
+        lines.append(
+            f"target_15_hit={early_day.isoformat()} {early_clock[0]:02d}:{early_clock[1]:02d}"
+        )
     return "\n".join(lines) or None
 
 
@@ -241,6 +343,34 @@ def _stars(value: object) -> int | None:
     if 1 <= value <= 5:
         return value
     return None
+
+
+def _when(day: date, clock: str, now: datetime | None) -> str:
+    if now is not None:
+        today = now.astimezone(IST).date() if now.tzinfo is not None else now.date()
+        if day == today:
+            return clock
+    return f"{day.day} {_MONTHS[day.month - 1]} {clock}"
+
+
+def move_from_entry(trigger: Decimal, price: Decimal) -> str | None:
+    """Signed percent of the last price on the row against the trigger."""
+    if trigger <= 0 or price <= 0:
+        return None
+    return _signed_percent((price - trigger) / trigger * Decimal(100))
+
+
+def _signed_percent(value: object) -> str | None:
+    if isinstance(value, bool) or value is None or isinstance(value, str) and not value.strip():
+        return None
+    try:
+        amount = value if isinstance(value, Decimal) else Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    if amount.copy_abs() > Decimal("1000"):
+        return None
+    text = f"{amount.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):.2f}"
+    return text if text.startswith("-") else f"+{text}"
 
 
 def _percent(value: object) -> int | None:

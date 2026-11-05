@@ -25,6 +25,10 @@ def to_out(profile: RiskProfile) -> RiskProfileOut:
         max_quantity=profile.max_quantity,
         max_exposure_inr=money(profile.max_exposure_inr),
         allowed_products=list(profile.allowed_products),
+        quantity_basis=(
+            profile.quantity_basis if profile.quantity_basis in {"risk", "amount"} else "risk"
+        ),
+        trade_amount_inr=money(profile.trade_amount_inr),
     )
 
 
@@ -43,6 +47,10 @@ def update_profile(
         None if body.max_exposure_inr is None else body.max_exposure_inr.quantize(Decimal("0.01"))
     )
     profile.allowed_products = list(body.allowed_products)
+    profile.quantity_basis = body.quantity_basis
+    profile.trade_amount_inr = (
+        None if body.trade_amount_inr is None else body.trade_amount_inr.quantize(Decimal("0.01"))
+    )
     record(
         db,
         action="risk_profile.updated",
@@ -53,6 +61,8 @@ def update_profile(
             "max_risk_inr": money(profile.max_risk_inr),
             "max_quantity": profile.max_quantity,
             "allowed_products": profile.allowed_products,
+            "quantity_basis": profile.quantity_basis,
+            "trade_amount_inr": money(profile.trade_amount_inr),
         },
         actor_user_id=user_id,
         correlation_id=correlation_id,

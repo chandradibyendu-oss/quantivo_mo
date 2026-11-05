@@ -1,4 +1,5 @@
 import re
+import uuid
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
@@ -15,11 +16,18 @@ from app.modules.audit.service import commit_and_raise, record
 from app.modules.brokers.kite import MarginUnavailable, equity_order_margin
 from app.modules.brokers.service import broker_for_trader
 from app.modules.feeds.equity_parser import align_prices
+from app.modules.feeds.window import in_equity_window
 from app.modules.identity.models import User
-from app.modules.orders.models import BrokerOrder, OrderIntent
+from app.modules.orders.dispatch import schedule_dispatch
+from app.modules.orders.models import BrokerOrder, OrderIntent, TradeExecution
+from app.modules.orders.reconcile import (
+    protection_for,
+    refresh_from_zerodha,
+    stop_quantity_differs,
+)
 from app.modules.orders.schemas import AdminOrderOut, OrderBookOut, OrderIntentOut, OrderPreviewOut
 from app.modules.progress.marks import quoted_past_entry, terminal_mark
-from app.modules.risk.calculator import RiskInputs, RiskResult, calculate, quantity_refusal
+from app.modules.risk.calculator import RiskResult, calculate, inputs_from_profile, quantity_refusal
 from app.modules.risk.service import get_profile
 from app.modules.signals.clocks import load_clocks
 from app.modules.signals.models import Signal
@@ -34,6 +42,11 @@ _MARGIN_CASH = "Zerodha margin is checked for an NSE cash symbol. No order was s
 SAVED = (
     "Saved. Zerodha was not sent this order. "
     "The stop and targets stay inactive until Zerodha confirms them."
+)
+MARKET_PROTECTION_PERCENT = 1
+SESSION_CLOSED = (
+    "The cash session is closed. This order is saved only. "
+    "It is not sent, and it is not an after-market order."
 )
 
 
@@ -53,6 +66,7 @@ class _Ticket:
     targets: list[dict[str, str]]
     quantity: int
     result: RiskResult
+    order_type: str = "MARKET"
 
 
 def preview_order(db: Session, principal: Principal, body: OrderPreviewIn) -> OrderPreviewOut:
@@ -86,6 +100,8 @@ def preview_order(db: Session, principal: Principal, body: OrderPreviewIn) -> Or
         margin_required=None if margin.required is None else money(margin.required),
         margin_available=None if margin.available is None else money(margin.available),
         margin_reason=margin.message,
+        cash_session_open=in_equity_window(utcnow()),
+        session_message=None if in_equity_window(utcnow()) else SESSION_CLOSED,
     )
 
 
@@ -167,7 +183,7 @@ def confirm_order(
             correlation_id=correlation_id,
         )
 
-    ticket = _Ticket(side, trigger, stop, targets, body.quantity, result)
+    ticket = _Ticket(side, trigger, stop, targets, body.quantity, result, body.order_type)
     found = _by_key(db, body.idempotency_key)
     if found is not None:
         if found.user_id != principal.user.id or not _same(found, ticket, body.product):
@@ -176,10 +192,10 @@ def confirm_order(
                 "idempotency_conflict",
                 "This confirmation was already saved with different prices.",
             )
-        return _out(found)
+        return _saved(db, found)
     open_intent = _open_for_call(db, principal.user.id, signal.id)
     if open_intent is not None and _same(open_intent, ticket, body.product):
-        return _out(open_intent)
+        return _saved(db, open_intent)
     intent = open_intent or OrderIntent(
         user_id=principal.user.id,
         signal_id=signal.id,
@@ -204,7 +220,7 @@ def confirm_order(
             db, principal.user.id, signal.id
         )
         if found is not None and _same(found, ticket, body.product):
-            return _out(found)
+            return _saved(db, found)
         raise AppError(
             409,
             "idempotency_conflict",
@@ -219,19 +235,53 @@ def confirm_order(
         actor_user_id=principal.user.id,
         correlation_id=correlation_id,
     )
+    return _saved(db, intent)
+
+
+def _saved(db: Session, intent: OrderIntent) -> OrderIntentOut:
+    db.commit()
+    schedule_dispatch(intent.id)
     return _out(intent)
 
 
 def list_orders(db: Session, principal: Principal) -> list[OrderBookOut]:
-    """Saved orders for this trader. Nothing is sent to a broker."""
+    """Saved orders for this trader. A fill exists only when Zerodha reported a trade."""
 
+    refresh_from_zerodha(db, principal.user.id)
     rows = db.execute(
         select(OrderIntent, Signal)
         .join(Signal, Signal.id == OrderIntent.signal_id)
         .where(OrderIntent.user_id == principal.user.id)
         .order_by(OrderIntent.created_at.desc(), OrderIntent.id.desc())
     ).all()
-    return [_book(intent, signal) for intent, signal in rows]
+    ids = [intent.id for intent, _signal in rows]
+    grouped: dict[UUID, list[BrokerOrder]] = {}
+    if ids:
+        for row in db.scalars(select(BrokerOrder).where(BrokerOrder.order_intent_id.in_(ids))):
+            grouped.setdefault(row.order_intent_id, []).append(row)
+    chosen = []
+    for intent, signal in rows:
+        rows_for_intent = grouped.get(intent.id, [])
+        chosen.append(
+            (
+                intent,
+                signal,
+                _choose(rows_for_intent, "entry"),
+                _choose(rows_for_intent, "stop_loss"),
+            )
+        )
+    entry_ids = [entry.id for _intent, _signal, entry, _stop in chosen if entry is not None]
+    fills: dict[UUID, list[TradeExecution]] = {}
+    if entry_ids:
+        found = db.scalars(
+            select(TradeExecution).where(TradeExecution.broker_order_id.in_(entry_ids))
+        )
+        for item in found:
+            fills.setdefault(item.broker_order_id, []).append(item)
+    return [
+        _book(intent, signal, entry, stop, fills.get(entry.id, []) if entry is not None else [])
+        for intent, signal, entry, stop in chosen
+    ]
 
 
 def open_order(db: Session, principal: Principal, signal_id) -> OrderIntentOut:
@@ -259,6 +309,21 @@ def _executable(
 ) -> None:
     moment = utcnow()
     status = derived_status(signal, moment, load_clocks(db))
+    if signal.stop_loss is None or not signal.targets:
+        commit_and_raise(
+            db,
+            AppError(
+                409,
+                "signal_not_actionable",
+                "The stop or the targets have not arrived. No order was saved.",
+            ),
+            action="order.rejected_validation",
+            entity_type="signal",
+            entity_id=signal.id,
+            payload={**base, "reason": "waiting_levels"},
+            actor_user_id=principal.user.id,
+            correlation_id=correlation_id,
+        )
     blocked = not is_executable(status) or _finished_mark(signal, moment) is not None
     quoted = None if blocked else _quoted_block(signal)
     blocked = blocked or quoted is not None
@@ -280,6 +345,8 @@ def _executable(
 def _prices(signal: Signal, body: OrderPreviewIn | OrderRequest):
     side = getattr(body, "side", None) or signal.side
     if getattr(body, "trigger_price", None) is None:
+        if signal.stop_loss is None:
+            raise AppError(422, "invalid_price", "The stop has not arrived.")
         trigger = Decimal(signal.trigger_price)
         stop = Decimal(signal.stop_loss)
     else:
@@ -346,17 +413,12 @@ def _quantity_refusal(
 
 def _risk(signal: Signal, profile, side: str, trigger: Decimal, stop: Decimal) -> RiskResult:
     return calculate(
-        RiskInputs(
+        inputs_from_profile(
+            profile,
             side=side,
             trigger_price=trigger,
             stop_loss=stop,
             lot_size=signal.lot_size,
-            max_risk_inr=Decimal(profile.max_risk_inr),
-            max_quantity=profile.max_quantity,
-            max_exposure_inr=(
-                None if profile.max_exposure_inr is None else Decimal(profile.max_exposure_inr)
-            ),
-            capital_allocation_inr=Decimal(profile.capital_allocation_inr),
         )
     )
 
@@ -405,6 +467,7 @@ def _same(intent: OrderIntent, ticket: _Ticket, product: str) -> bool:
     return (
         intent.side == ticket.side
         and intent.product == product
+        and intent.order_type == ticket.order_type
         and intent.requested_quantity == ticket.quantity
         and money(intent.trigger_price) == (money(ticket.trigger) or "0.00")
         and money(intent.stop_loss) == (money(ticket.stop) or "0.00")
@@ -417,6 +480,12 @@ def _apply(intent: OrderIntent, ticket: _Ticket, body: OrderRequest) -> None:
     intent.status = "proposed"
     intent.side = ticket.side
     intent.product = body.product
+    intent.order_type = ticket.order_type
+    intent.market_protection_percent = (
+        MARKET_PROTECTION_PERCENT if ticket.order_type == "MARKET" else None
+    )
+    if not intent.broker_tag:
+        intent.broker_tag = uuid.uuid4().hex[:20]
     intent.trigger_price = ticket.trigger
     intent.stop_loss = ticket.stop
     intent.targets = ticket.targets
@@ -499,7 +568,34 @@ def delete_proposed_order(
     db.flush()
 
 
-def _book(intent: OrderIntent, signal: Signal) -> OrderBookOut:
+def _choose(rows: list[BrokerOrder], role: str) -> BrokerOrder | None:
+    chosen = [row for row in rows if row.role == role and row.broker_order_id]
+    for row in chosen:
+        if row.status == "open":
+            return row
+    return chosen[0] if chosen else None
+
+
+def _fill_view(rows: list[TradeExecution]) -> tuple[int, str | None]:
+    quantity = sum(row.quantity for row in rows)
+    if quantity <= 0:
+        return 0, None
+    total = sum((row.price * row.quantity for row in rows), Decimal(0))
+    average = (total / Decimal(quantity)).quantize(Decimal("0.01"))
+    return quantity, money(average)
+
+
+def _book(
+    intent: OrderIntent,
+    signal: Signal,
+    broker: BrokerOrder | None,
+    stop: BrokerOrder | None,
+    executions: list[TradeExecution],
+) -> OrderBookOut:
+    order_id = None if broker is None else broker.broker_order_id
+    filled_quantity, average_fill = _fill_view(executions)
+    protection = protection_for(stop, filled_quantity)
+    stop_id = None if stop is None else stop.broker_order_id
     return OrderBookOut(
         id=intent.id,
         signal_id=intent.signal_id,
@@ -508,13 +604,78 @@ def _book(intent: OrderIntent, signal: Signal) -> OrderBookOut:
         status=intent.status,
         side=intent.side,  # type: ignore[arg-type]
         product=intent.product,  # type: ignore[arg-type]
+        order_type=intent.order_type,  # type: ignore[arg-type]
+        market_protection_percent=intent.market_protection_percent,
+        broker_tag=intent.broker_tag,
+        broker_order_id=order_id,
         quantity=intent.validated_quantity or intent.requested_quantity,
+        filled_quantity=filled_quantity,
+        average_fill_price=average_fill,
         trigger_price=money(intent.trigger_price) or "0.00",
         stop_loss=money(intent.stop_loss) or "0.00",
         targets=[TargetOut(label=item["label"], price=item["price"]) for item in intent.targets],
+        sent_to_broker=bool(order_id),
+        protection=protection,  # type: ignore[arg-type]
         saved_at=intent.created_at,
-        message=SAVED,
+        message=_order_message(
+            intent,
+            order_id,
+            filled_quantity=filled_quantity,
+            average_fill=average_fill,
+            protection=protection,
+            stop_order_id=stop_id,
+            entry_status=None if broker is None else broker.status,
+            stop_mismatch=stop_quantity_differs(stop, filled_quantity),
+        ),
     )
+
+
+def _order_message(
+    intent: OrderIntent,
+    order_id: str | None,
+    *,
+    filled_quantity: int = 0,
+    average_fill: str | None = None,
+    protection: str = "not_active",
+    stop_order_id: str | None = None,
+    entry_status: str | None = None,
+    stop_mismatch: bool = False,
+) -> str:
+    if filled_quantity > 0 and average_fill:
+        fill = f"Zerodha filled {filled_quantity} at {average_fill}."
+        if protection == "active" and stop_order_id:
+            return f"{fill} Zerodha stop {stop_order_id} is active. The targets are not active."
+        if stop_mismatch:
+            return (
+                f"{fill} Zerodha reported a stop for a different quantity. "
+                "It is not shown as active."
+            )
+        return f"{fill} The stop and targets are not active."
+    if intent.status == "rejected":
+        return intent.rejection_reason or "Zerodha rejected this order. No fill was recorded."
+    if intent.status == "cancelled":
+        return "Zerodha cancelled this order. No fill was recorded."
+    if entry_status == "unknown" and order_id:
+        return (
+            f"Zerodha order {order_id} is complete. The fill prices are not in yet. "
+            "The stop and targets are not active."
+        )
+    if order_id:
+        return (
+            f"Zerodha order {order_id}. This is not a fill. "
+            "The stop and targets are not active."
+        )
+    if intent.status == "failed":
+        return (
+            intent.rejection_reason
+            or "Zerodha did not confirm this order. No second order was sent."
+        )
+    if intent.status == "submitting":
+        return (
+            "This order is waiting for a tag lookup before another place. "
+            "The stop and targets are not active."
+        )
+    return SAVED
 
 
 def _out(intent: OrderIntent) -> OrderIntentOut:
@@ -524,6 +685,9 @@ def _out(intent: OrderIntent) -> OrderIntentOut:
         status="proposed",
         side=intent.side,  # type: ignore[arg-type]
         product=intent.product,  # type: ignore[arg-type]
+        order_type=intent.order_type,  # type: ignore[arg-type]
+        market_protection_percent=intent.market_protection_percent,
+        broker_tag=intent.broker_tag,
         quantity=intent.validated_quantity or intent.requested_quantity,
         trigger_price=money(intent.trigger_price) or "0.00",
         stop_loss=money(intent.stop_loss) or "0.00",

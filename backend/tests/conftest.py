@@ -15,6 +15,7 @@ os.environ["TELEGRAM_API_ID"] = ""
 os.environ["TELEGRAM_API_HASH"] = ""
 os.environ["TELEGRAM_SESSION_PATH"] = ""
 os.environ["NSE_EQUITY_DIRECTORY"] = "off"
+os.environ["NSE_CAP_LIST"] = "off"
 
 import psycopg
 import pytest

@@ -1,0 +1,307 @@
+import { useEffect, useState } from "react";
+import { View } from "react-native";
+
+import { colors } from "@/ui";
+
+const KEY = "quantivo.sound";
+
+export type SoundPrefs = {
+  muted: boolean;
+  scanners: string[];
+  voice: string;
+};
+
+export type DeviceVoice = {
+  name: string;
+  lang: string;
+  preferred: boolean;
+};
+
+export type SpokenCall = {
+  id: string;
+  symbol: string;
+  side: string;
+};
+
+const listeners = new Set<() => void>();
+const primed = new Map<string, Set<string>>();
+let audio: AudioContext | null = null;
+
+export function readSound(): SoundPrefs {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) {
+      return { muted: false, scanners: [], voice: "" };
+    }
+    const parsed = JSON.parse(raw) as Partial<SoundPrefs>;
+    return {
+      muted: Boolean(parsed.muted),
+      scanners: Array.isArray(parsed.scanners) ? parsed.scanners.filter((item) => typeof item === "string") : [],
+      voice: typeof parsed.voice === "string" ? parsed.voice : "",
+    };
+  } catch {
+    return { muted: false, scanners: [], voice: "" };
+  }
+}
+
+function writeSound(prefs: SoundPrefs) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(prefs));
+  } catch {
+    // A native build has no browser storage. The choice lasts for this session only.
+  }
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+export function subscribeSound(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useSound(): SoundPrefs {
+  const [prefs, setPrefs] = useState<SoundPrefs>({ muted: false, scanners: [], voice: "" });
+  useEffect(() => {
+    setPrefs(readSound());
+    return subscribeSound(() => setPrefs(readSound()));
+  }, []);
+  return prefs;
+}
+
+export function toggleMuted(): void {
+  const current = readSound();
+  const muted = !current.muted;
+  writeSound({ ...current, muted });
+  if (muted && typeof window !== "undefined" && window.speechSynthesis) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+export function toggleScannerMute(scannerId: string): void {
+  const current = readSound();
+  const scanners = current.scanners.includes(scannerId)
+    ? current.scanners.filter((item) => item !== scannerId)
+    : [...current.scanners, scannerId];
+  writeSound({ ...current, scanners });
+}
+
+export function setVoice(name: string): void {
+  writeSound({ ...readSound(), voice: name });
+}
+
+export function useDeviceVoices(): DeviceVoice[] {
+  const [voices, setVoices] = useState<DeviceVoice[]>([]);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.speechSynthesis) {
+      return;
+    }
+    const load = () => {
+      setVoices(
+        window.speechSynthesis.getVoices().map((voice) => ({
+          name: voice.name,
+          lang: voice.lang,
+          preferred: voice.default,
+        })),
+      );
+    };
+    load();
+    window.speechSynthesis.addEventListener("voiceschanged", load);
+    return () => window.speechSynthesis.removeEventListener("voiceschanged", load);
+  }, []);
+  return voices;
+}
+
+export function activeVoiceName(voices: DeviceVoice[], saved: string): string {
+  if (saved && voices.some((voice) => voice.name === saved)) {
+    return saved;
+  }
+  const indian = voices.find((voice) => voice.lang.toLowerCase().replace(/_/g, "-").startsWith("en-in"));
+  return indian?.name ?? voices.find((voice) => voice.preferred)?.name ?? voices[0]?.name ?? "";
+}
+
+export function previewSound(): void {
+  unlockSound();
+  announce("Buy HDFCLIFE. Mani's Channel.");
+}
+
+export function unlockSound(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  const Ctx = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) {
+    return;
+  }
+  if (!audio) {
+    audio = new Ctx();
+  }
+  void audio.resume();
+}
+
+/** Remember the actionable ids. Speak only calls that arrive after the first list. */
+export function hearCalls(scannerId: string, scannerName: string, calls: SpokenCall[]): void {
+  const ids = new Set(calls.map((call) => call.id));
+  const prior = primed.get(scannerId);
+  primed.set(scannerId, ids);
+  if (!prior) {
+    return;
+  }
+  const prefs = readSound();
+  if (prefs.muted || prefs.scanners.includes(scannerId)) {
+    return;
+  }
+  const fresh = calls.filter((call) => !prior.has(call.id));
+  if (fresh.length === 0) {
+    return;
+  }
+  const line =
+    fresh.length > 3
+      ? `${fresh.length} new calls on ${scannerName}.`
+      : `${fresh.map((call) => `${call.side === "SELL" ? "Sell" : "Buy"} ${call.symbol}.`).join(" ")} ${scannerName}.`;
+  announce(line);
+}
+
+function announce(line: string) {
+  if (typeof window === "undefined") {
+    return;
+  }
+  chime();
+  if (!window.speechSynthesis) {
+    return;
+  }
+  const uttered = new SpeechSynthesisUtterance(line);
+  const chosen = window.speechSynthesis
+    .getVoices()
+    .find((voice) => voice.name === activeVoiceName(readSoundVoices(), readSound().voice));
+  uttered.lang = chosen?.lang || "en-IN";
+  if (chosen) {
+    uttered.voice = chosen;
+  }
+  uttered.rate = 1;
+  window.speechSynthesis.speak(uttered);
+}
+
+function readSoundVoices(): DeviceVoice[] {
+  return window.speechSynthesis.getVoices().map((voice) => ({
+    name: voice.name,
+    lang: voice.lang,
+    preferred: voice.default,
+  }));
+}
+
+function chime() {
+  if (!audio) {
+    return;
+  }
+  const start = audio.currentTime;
+  const gain = audio.createGain();
+  gain.connect(audio.destination);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(0.08, start + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.28);
+  const tone = audio.createOscillator();
+  tone.type = "sine";
+  tone.frequency.setValueAtTime(880, start);
+  tone.connect(gain);
+  tone.start(start);
+  tone.stop(start + 0.3);
+}
+
+export function SoundMark({ muted, size = 22 }: { muted: boolean; size?: number }) {
+  const scale = size / 22;
+  const ink = colors.ink;
+  return (
+    <View style={{ width: size, height: size }} accessibilityElementsHidden importantForAccessibility="no">
+      <View
+        style={{
+          position: "absolute",
+          left: 1 * scale,
+          top: 7 * scale,
+          width: 5 * scale,
+          height: 8 * scale,
+          backgroundColor: ink,
+          borderRadius: 1,
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          left: 6 * scale,
+          top: 4 * scale,
+          width: 0,
+          height: 0,
+          borderTopWidth: 7 * scale,
+          borderBottomWidth: 7 * scale,
+          borderLeftWidth: 6 * scale,
+          borderTopColor: "transparent",
+          borderBottomColor: "transparent",
+          borderLeftColor: ink,
+        }}
+      />
+      {muted ? (
+        <>
+          <View
+            style={{
+              position: "absolute",
+              left: 13 * scale,
+              top: 10 * scale,
+              width: 8 * scale,
+              height: Math.max(2, 1.6 * scale),
+              backgroundColor: ink,
+              borderRadius: 1,
+              transform: [{ rotate: "45deg" }],
+            }}
+          />
+          <View
+            style={{
+              position: "absolute",
+              left: 13 * scale,
+              top: 10 * scale,
+              width: 8 * scale,
+              height: Math.max(2, 1.6 * scale),
+              backgroundColor: ink,
+              borderRadius: 1,
+              transform: [{ rotate: "-45deg" }],
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <View
+            style={{
+              position: "absolute",
+              left: 13 * scale,
+              top: 7 * scale,
+              width: 4 * scale,
+              height: 8 * scale,
+              borderTopWidth: Math.max(1.5, 1.5 * scale),
+              borderRightWidth: Math.max(1.5, 1.5 * scale),
+              borderBottomWidth: Math.max(1.5, 1.5 * scale),
+              borderColor: ink,
+              borderTopRightRadius: 6 * scale,
+              borderBottomRightRadius: 6 * scale,
+            }}
+          />
+          <View
+            style={{
+              position: "absolute",
+              left: 16 * scale,
+              top: 4 * scale,
+              width: 5 * scale,
+              height: 14 * scale,
+              borderTopWidth: Math.max(1.5, 1.5 * scale),
+              borderRightWidth: Math.max(1.5, 1.5 * scale),
+              borderBottomWidth: Math.max(1.5, 1.5 * scale),
+              borderColor: ink,
+              borderTopRightRadius: 8 * scale,
+              borderBottomRightRadius: 8 * scale,
+            }}
+          />
+        </>
+      )}
+    </View>
+  );
+}

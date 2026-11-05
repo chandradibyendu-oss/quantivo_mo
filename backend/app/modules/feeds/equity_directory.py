@@ -68,6 +68,7 @@ CHANNEL_ALIASES: dict[str, str] = {
     "RENUKA SUGAR": "RENUKA",
     "AEGIES LOGISTICS": "AEGISLOG",
     "AEGIS LOGISTICS": "AEGISLOG",
+    "JIO PLATFORMS": "JPL",
 }
 
 
@@ -271,6 +272,18 @@ def normalize_text(value: str) -> str:
 
 def alias_symbol(name: str) -> str | None:
     return CHANNEL_ALIASES.get(normalize_text(name))
+
+
+def alias_target(name: str) -> str | None:
+    """A ticker this channel already maps, kept when the cash list has not caught up."""
+
+    folded = normalize_text(name).replace(" ", "")
+    if not folded:
+        return None
+    for target in CHANNEL_ALIASES.values():
+        if normalize_text(target).replace(" ", "") == folded:
+            return target
+    return None
 
 
 def _cache_path() -> Path:

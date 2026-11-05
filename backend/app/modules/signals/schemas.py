@@ -14,7 +14,7 @@ class TargetOut(BaseModel):
 class ProviderValues(BaseModel):
     source: Literal["provider"] = "provider"
     trigger_price: str
-    stop_loss: str
+    stop_loss: str | None = None
     targets: list[TargetOut]
     note: str | None
 
@@ -27,6 +27,8 @@ class QuantivoValues(BaseModel):
     notional_inr: str | None
     capital_allocation_inr: str
     max_risk_inr: str
+    quantity_basis: Literal["risk", "amount"] = "risk"
+    trade_amount_inr: str | None = None
     formula: str
     funds_check: str
     unavailable_reason: str | None
@@ -76,6 +78,11 @@ class SignalCard(BaseModel):
     guide_hint: str
     stars: int | None = None
     star_hint: str | None = None
+    hit_rate: int | None = None
+    sweep_time: str | None = None
+    from_entry_percent: str | None = None
+    target_gain_percent: str | None = None
+    earlier_hit_label: str | None = None
     published_at: datetime
     expires_at: datetime
     provider_name: str
@@ -93,6 +100,9 @@ class SignalCard(BaseModel):
     change_percent: str | None = None
     quote_label: Literal["LTP", "Last LTP"] = "Last LTP"
     quote_state: Literal["ready", "missing", "unconfigured", "unavailable"] = "unconfigured"
+    cap: Literal["large", "mid", "small", "micro", "penny"] | None = None
+    cap_label: str | None = None
+    cap_hint: str | None = None
 
 
 class CandleOut(BaseModel):
@@ -113,7 +123,7 @@ class SignalChartOut(BaseModel):
     change_percent: str | None = None
     quote_state: Literal["ready", "checking", "missing", "unconfigured", "unavailable"]
     trigger_price: str
-    stop_loss: str
+    stop_loss: str | None = None
     targets: list[TargetOut]
     candles: list[CandleOut]
 
@@ -136,8 +146,8 @@ class SignalListOut(BaseModel):
     scanner_name: str | None
     provider_name: str | None
     provider_monogram: str | None
-    feed_mode: Literal["mock", "telegram", "telegram_pending"] = "mock"
-    feed_connection: Literal["mock_seed", "telegram", "telegram_pending"] = "mock_seed"
+    feed_mode: Literal["mock", "telegram", "telegram_pending", "http_api"] = "mock"
+    feed_connection: Literal["mock_seed", "telegram", "telegram_pending", "http_api"] = "mock_seed"
     as_of: datetime | None
     broker_status: str
     hidden_non_actionable: int
@@ -163,6 +173,7 @@ class OrderRequest(BaseModel):
     signal_id: UUID
     idempotency_key: str = Field(min_length=8, max_length=80, pattern=r"^[A-Za-z0-9_:\-]+$")
     product: Literal["MIS", "CNC"]
+    order_type: Literal["MARKET", "LIMIT"] = "MARKET"
     quantity: int = Field(gt=0, le=1_000_000)
     side: Literal["BUY", "SELL"] | None = None
     trigger_price: str | None = Field(default=None, pattern=r"^(?:0|[1-9]\d{0,9})(?:\.\d{1,4})?$")

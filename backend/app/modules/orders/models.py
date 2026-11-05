@@ -21,6 +21,7 @@ from app.core.database import Base, TimestampMixin, utcnow
 _INTENT_STATUSES = (
     "proposed",
     "awaiting_confirmation",
+    "submitting",
     "submitted",
     "accepted",
     "rejected",
@@ -52,12 +53,22 @@ class OrderIntent(Base, TimestampMixin):
             "validated_quantity IS NULL OR validated_quantity > 0",
             name="validated_quantity",
         ),
+        CheckConstraint("order_type IN ('MARKET', 'LIMIT')", name="order_type"),
+        CheckConstraint(
+            "(order_type = 'LIMIT' AND market_protection_percent IS NULL) "
+            "OR (order_type = 'MARKET' AND market_protection_percent BETWEEN 1 AND 20)",
+            name="market_protection",
+        ),
         Index(
             "uq_order_intents_open_signal",
             "user_id",
             "signal_id",
             unique=True,
-            postgresql_where=text("status = 'proposed'"),
+            postgresql_where=text(
+                "status IN ('proposed', 'awaiting_confirmation', 'submitting', 'submitted', "
+                "'accepted', 'partially_filled', 'filled', 'protection_pending', 'protected', "
+                "'exit_pending')"
+            ),
         ),
     )
 
@@ -78,6 +89,13 @@ class OrderIntent(Base, TimestampMixin):
     requested_quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     validated_quantity: Mapped[int | None] = mapped_column(Integer)
     rejection_reason: Mapped[str | None] = mapped_column(String(255))
+    order_type: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="MARKET", server_default="MARKET"
+    )
+    market_protection_percent: Mapped[int | None] = mapped_column(Integer)
+    broker_tag: Mapped[str] = mapped_column(
+        String(20), unique=True, nullable=False, default=lambda: uuid.uuid4().hex[:20]
+    )
 
 
 class BrokerOrder(Base, TimestampMixin):

@@ -7,7 +7,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Environment-specific configuration. Production startup is refused until a real OTP provider exists."""
+    """Environment-specific configuration.
+
+    Production startup is refused until a real OTP provider exists.
+    """
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -41,6 +44,9 @@ class Settings(BaseSettings):
     kite_api_key: str = ""
     kite_api_secret: str = ""
     kite_redirect_uri: str = ""
+    broker_gateway_host: str = ""
+    broker_gateway_user: str = "root"
+    broker_gateway_key: str = ""
 
     @field_validator("secret_key")
     @classmethod

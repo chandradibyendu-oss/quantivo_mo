@@ -5,11 +5,18 @@ from fastapi import APIRouter, Depends
 
 from app.core.deps import CorrelationId, Db, Principal, require_permission
 from app.modules.scanners.service import sync_mock_feed
+from app.modules.quotes.link import current_links
+from app.modules.quotes.schemas import LinksOut
 from app.modules.signals.schemas import MockFeedSyncOut, SignalChartOut, SignalDetail, SignalListOut
 from app.modules.signals.views import get_chart, get_signal, list_signals
 
 router = APIRouter(prefix="/api/v1", tags=["signals"])
 Reader = Annotated[Principal, Depends(require_permission("signals.read"))]
+
+
+@router.get("/links", response_model=LinksOut)
+def links(principal: Reader, db: Db) -> LinksOut:
+    return current_links(db, principal.user.id)
 
 
 @router.get("/signals", response_model=SignalListOut)

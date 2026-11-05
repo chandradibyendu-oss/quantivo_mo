@@ -31,6 +31,8 @@ LOGIN_URL = "https://kite.zerodha.com/connect/login"
 TOKEN_URL = "https://api.kite.trade/session/token"
 MARGINS_URL = "https://api.kite.trade/user/margins"
 ORDER_MARGIN_URL = "https://api.kite.trade/margins/orders"
+ORDERS_URL = "https://api.kite.trade/orders"
+TRADES_URL = "https://api.kite.trade/trades"
 _STATE_TTL = timedelta(minutes=10)
 _APP_MISSING = "Save the Kite Connect api key and api secret on Admin configuration."
 _SIGN_IN_FAILED = "Zerodha did not connect. Return to Account and sign in again."
@@ -196,6 +198,10 @@ class MarginUnavailable(Exception):
     """Zerodha did not return a usable equity margin. The message stays empty."""
 
 
+class BookUnread(Exception):
+    """Zerodha did not return the order book. The message stays empty of secrets."""
+
+
 @dataclass(frozen=True)
 class OrderMargin:
     required: Decimal
@@ -249,6 +255,31 @@ def equity_order_margin(
     if available is None or required is None:
         raise MarginUnavailable
     return OrderMargin(required, available)
+
+
+def read_orders_and_trades(
+    user_id: str,
+    *,
+    opener=None,
+    secret_root=None,
+) -> tuple[list, list]:
+    """Read the order book and trades. This does not place, modify, or cancel an order."""
+
+    token = read_access_token(user_id, secret_root=secret_root)
+    settings = get_settings()
+    api_key = settings.kite_api_key.strip()
+    if not token or not api_key:
+        raise BookUnread
+    headers = {
+        "X-Kite-Version": "3",
+        "Authorization": f"token {api_key}:{token}",
+    }
+    try:
+        orders = _data_list(_get(ORDERS_URL, headers, opener))
+        trades = _data_list(_get(TRADES_URL, headers, opener))
+    except MarginUnavailable:
+        raise BookUnread from None
+    return orders, trades
 
 
 def _connected(end: datetime, client_id: str) -> str:
@@ -341,6 +372,13 @@ def _load(request: urllib.request.Request, opener) -> dict:
     if not isinstance(payload, dict) or payload.get("status") != "success":
         raise MarginUnavailable
     return payload
+
+
+def _data_list(payload: dict) -> list:
+    data = payload.get("data")
+    if not isinstance(data, list):
+        raise BookUnread
+    return data
 
 
 def _equity_net(payload: dict) -> Decimal | None:

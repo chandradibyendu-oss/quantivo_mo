@@ -32,10 +32,24 @@ export class ApiRequestError extends Error {
   }
 }
 
+export class SessionUnavailable extends Error {
+  constructor() {
+    super("The server could not be reached. Your session is still saved.");
+  }
+}
+
+function fieldMessage(message: string): string {
+  return message.replace(/^Value error,\s*/i, "").trim();
+}
+
 async function parseError(response: Response): Promise<ApiRequestError> {
   try {
     const body = (await response.json()) as ApiError;
-    return new ApiRequestError(response.status, body.error.code, body.error.message);
+    const details = (body.error.fields ?? [])
+      .map((field) => fieldMessage(field.message ?? ""))
+      .filter((message) => message.length > 0);
+    const message = details[0] ?? body.error.message;
+    return new ApiRequestError(response.status, body.error.code, message);
   } catch {
     return new ApiRequestError(response.status, "request_failed", "The request failed.");
   }
@@ -45,14 +59,22 @@ async function refreshAccess(): Promise<boolean> {
   if (!refreshToken) {
     return false;
   }
-  const response = await fetch(`${API_URL}/api/v1/auth/refresh`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh_token: refreshToken }),
-  });
-  if (!response.ok) {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/api/v1/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+  } catch {
+    throw new SessionUnavailable();
+  }
+  if (response.status === 401) {
     await forgetSession();
     return false;
+  }
+  if (!response.ok) {
+    throw new SessionUnavailable();
   }
   const body = (await response.json()) as { access_token: string; refresh_token: string };
   accessToken = body.access_token;
@@ -69,7 +91,15 @@ export async function api<T>(path: string, init: RequestInit = {}, retry = true)
   if (accessToken) {
     headers.set("Authorization", `Bearer ${accessToken}`);
   }
-  const response = await fetch(`${API_URL}${path}`, { ...init, headers });
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, { ...init, headers });
+  } catch (caught) {
+    if (refreshToken || accessToken) {
+      throw new SessionUnavailable();
+    }
+    throw caught;
+  }
   if (response.status === 401 && retry && accessToken) {
     const renewed = await refreshAccess();
     if (renewed) {

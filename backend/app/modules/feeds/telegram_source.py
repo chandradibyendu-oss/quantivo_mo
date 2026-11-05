@@ -50,7 +50,20 @@ def _post(channel_id: str, row) -> ChannelPost | None:
         message_id=int(row.id),
         sent_at=sent_at,
         text=str(text),
+        reply_to=_reply_to(row),
     )
+
+
+def _reply_to(row) -> int | None:
+    reply = getattr(row, "reply_to_msg_id", None)
+    if reply is None:
+        header = getattr(row, "reply_to", None)
+        reply = getattr(header, "reply_to_msg_id", None)
+    try:
+        value = int(reply)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
 
 
 async def _open():

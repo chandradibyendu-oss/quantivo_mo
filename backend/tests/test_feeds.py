@@ -50,8 +50,11 @@ def test_intraday_to_seven_days_expires_after_seven_days():
     assert _expires_at("Intraday or 1-3 days", published) == published + timedelta(days=30)
 
 
-def test_parser_drops_a_post_without_a_target_and_corrects_a_long_stop():
-    assert parse_equity_call("RELIANCE above 2450\nSL 2432\n") is None
+def test_parser_keeps_a_post_without_a_target_and_corrects_a_long_stop():
+    waiting = parse_equity_call("RELIANCE above 2450\nSL 2432\n")
+    assert waiting is not None
+    assert waiting.stop_loss == Decimal("2432")
+    assert waiting.targets == ()
     assert realistic_stop(Decimal("700"), Decimal("6500")) == Decimal("650")
     assert realistic_stop(Decimal("1005"), Decimal("1030")) == Decimal("1030")
 
@@ -90,6 +93,24 @@ BUY SG MART ABOVE 806
 
 TARGETS 830....850+
 """
+
+
+def test_a_missing_stop_is_the_same_distance_below_the_buy_as_the_first_target():
+    text = "SHORT TERM\nBUY JIO PLATFORMS ABOVE 1365\nTARGETS 1370\n"
+    waiting = parse_equity_call(text)
+    assert waiting is not None
+    assert waiting.stop_loss is None
+    assert waiting.targets == (Decimal("1370"),)
+    parsed = parse_equity_call(text, estimate_missing_stop=True)
+    assert parsed is not None
+    assert parsed.name_raw == "JIO PLATFORMS"
+    assert parsed.buy_above == Decimal("1365")
+    assert parsed.stop_loss == Decimal("1360")
+    assert parsed.targets == (Decimal("1370"),)
+    assert parsed.stop_estimated is True
+    below = parse_equity_call("BUY RELIANCE ABOVE 2450\nTARGETS 2400\n", estimate_missing_stop=True)
+    assert below is not None
+    assert below.stop_loss is None
 
 
 def test_the_next_message_can_supply_a_missing_stop():
@@ -493,8 +514,8 @@ def test_a_missing_stop_is_read_from_the_immediate_next_message(client, db):
         return posts
 
     report = poll_telegram_feeds(db, fetch, login_ready=True)
-    assert report.created == 2
-    assert report.skipped == 6
+    assert report.created == 5
+    assert report.skipped == 3
     db.commit()
 
     stored = db.scalar(select(Signal).where(Signal.external_ref == "-1001234567890:70"))
@@ -510,13 +531,79 @@ def test_a_missing_stop_is_read_from_the_immediate_next_message(client, db):
     reliance = db.scalar(select(Signal).where(Signal.external_ref == "-1001234567890:81"))
     assert reliance is not None
     assert reliance.symbol == "RELIANCE"
-    assert db.scalar(select(Signal).where(Signal.external_ref == "-1001234567890:80")) is None
-    assert db.scalar(select(Signal).where(Signal.external_ref == "-1001234567890:90")) is None
-    assert db.scalar(select(Signal).where(Signal.external_ref == "-1001234567890:100")) is None
+    hdfc = db.scalar(select(Signal).where(Signal.external_ref == "-1001234567890:80"))
+    assert hdfc is not None
+    assert hdfc.stop_loss is None
+    assert hdfc.targets == [{"label": "T1", "price": "1700"}]
+    late = db.scalar(select(Signal).where(Signal.external_ref == "-1001234567890:90"))
+    assert late is not None
+    assert late.stop_loss is None
+    assert db.scalar(select(Signal).where(Signal.external_ref == "-1001234567890:100")) is not None
 
     again = poll_telegram_feeds(db, fetch, login_ready=True)
     assert again.created == 0
-    assert again.unchanged == 2
+    assert again.unchanged == 5
+
+
+def test_a_reply_fills_the_stop_and_targets_on_the_original_call(client, db):
+    session = sign_in(client, "9988776613")
+    grant_admin_role(db, "9988776613")
+    db.commit()
+    headers = bearer(session["access_token"])
+    listed = client.get("/api/v1/admin/source-channels", headers=headers)
+    channel_id = listed.json()[0]["channel_id"]
+    saved = client.put(
+        f"/api/v1/admin/source-channels/{channel_id}/feed",
+        headers=headers,
+        json={
+            "kind": "telegram",
+            "options": {"channel_id": "-1001234567890", "parser": "equity_calls"},
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    sent_at = datetime(2026, 10, 26, 4, 30, tzinfo=UTC)
+    opening = ChannelPost(
+        "-1001234567890",
+        110,
+        sent_at,
+        "Short term\nHDFC Bank above 1650\n",
+    )
+    reply = ChannelPost(
+        "-1001234567890",
+        114,
+        sent_at + timedelta(minutes=4),
+        "SL 1600\nTARGETS 1700\n",
+        reply_to=110,
+    )
+
+    def fetch(_channel_id: str, _limit: int):
+        return [opening, reply]
+
+    report = poll_telegram_feeds(db, fetch, login_ready=True)
+    assert report.created == 1
+    assert report.skipped == 1
+    db.commit()
+    stored = db.scalar(select(Signal).where(Signal.external_ref == "-1001234567890:110"))
+    assert stored is not None
+    assert stored.stop_loss == Decimal("1600")
+    assert stored.targets == [{"label": "T1", "price": "1700"}]
+    assert db.scalar(select(Signal).where(Signal.external_ref == "-1001234567890:114")) is None
+
+    def reply_only(_channel_id: str, _limit: int):
+        return [
+            ChannelPost(
+                "-1001234567890",
+                115,
+                sent_at + timedelta(minutes=6),
+                "TARGETS 1800\n",
+                reply_to=110,
+            )
+        ]
+
+    again = poll_telegram_feeds(db, reply_only, login_ready=True)
+    assert again.revised == 0
+    db.expire_all()
+    assert stored.targets == [{"label": "T1", "price": "1700"}]
 
 
 def test_history_joins_a_stop_that_arrived_in_the_newer_batch(client, db):

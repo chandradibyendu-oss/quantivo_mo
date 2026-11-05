@@ -33,6 +33,7 @@ _SYMBOL = re.compile(r"^[A-Z0-9&-]+$")
 _LOCK = threading.Lock()
 _SERIES: dict[str, str] | None = None
 _CACHE: dict[str, tuple[datetime, QuotePrint | None]] = {}
+_QUOTE_FAILED = False
 
 
 class QuoteRateLimit(Exception):
@@ -58,11 +59,32 @@ def remember_quote(symbol: str, price: Decimal, moment: datetime | None = None) 
 
 
 def clear_quote_cache() -> None:
+    global _QUOTE_FAILED
     with _LOCK:
         _CACHE.clear()
+        _QUOTE_FAILED = False
     from app.modules.quotes.budget import clear_data_budget
 
     clear_data_budget()
+
+
+def newest_quote_age(moment: datetime) -> float | None:
+    with _LOCK:
+        times = [stamp for stamp, printed in _CACHE.values() if printed is not None]
+    if not times:
+        return None
+    return (moment - max(times)).total_seconds()
+
+
+def quote_read_failed() -> bool:
+    with _LOCK:
+        return _QUOTE_FAILED
+
+
+def _note_quote_failed(failed: bool) -> None:
+    global _QUOTE_FAILED
+    with _LOCK:
+        _QUOTE_FAILED = failed
 
 
 def quotes_paused(moment: datetime) -> bool:
@@ -117,7 +139,8 @@ def read_last_prices(
     if from_settings:
         from app.modules.quotes.session import ensure_access_token
 
-        ensure_access_token()
+        if not ensure_access_token():
+            return QuoteBatch("unavailable", {})
     resolved_id, resolved_token = _credentials(app_id, access_token)
     if not resolved_id or not resolved_token:
         return QuoteBatch("unconfigured", {})
@@ -162,8 +185,12 @@ def read_last_prices(
         )
         maybe_log(moment, history_queue=_history_queue())
         if fetched is None:
+            if from_settings:
+                _note_quote_failed(True)
             held = {**live, **fresh}
             return _stored_batch(wanted, held)
+        if from_settings and any(printed is not None for printed in fetched.values()):
+            _note_quote_failed(False)
         with _LOCK:
             for code, printed in fetched.items():
                 store[code] = (moment, printed)

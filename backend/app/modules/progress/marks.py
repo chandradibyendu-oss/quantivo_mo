@@ -137,7 +137,12 @@ def quoted_level(
 def _quoted_level(card: SignalCard) -> str | None:
     if card.status != "active" or card.guide in CLOSED_MARKS:
         return None
-    if card.quote_state != "ready" or not card.last_price or not card.provider_values.targets:
+    if (
+        card.quote_state != "ready"
+        or not card.last_price
+        or not card.provider_values.stop_loss
+        or not card.provider_values.targets
+    ):
         return None
     try:
         return quoted_level(
@@ -216,7 +221,13 @@ def terminal_mark(
 def _paint(card: SignalCard, now: datetime, budget: list[int]) -> SignalCard:
     if _expires_at_cash_close(card):
         return card
-    if card.status != "active" or card.guide == "no_symbol" or card.segment.casefold() != "equity":
+    if (
+        card.status != "active"
+        or card.guide == "no_symbol"
+        or card.segment.casefold() != "equity"
+        or not card.provider_values.stop_loss
+        or not card.provider_values.targets
+    ):
         return card
     try:
         trigger = Decimal(card.provider_values.trigger_price)

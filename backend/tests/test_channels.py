@@ -208,6 +208,8 @@ def test_delete_removes_an_empty_channel_and_refuses_one_with_an_order(client, d
             stop_loss=Decimal("90"),
             targets=[{"label": "T1", "price": "110"}],
             requested_quantity=1,
+            order_type="MARKET",
+            market_protection_percent=1,
         )
     )
     db.commit()

@@ -75,7 +75,7 @@ flowchart TD
 
 The home list is one scanner. It opens on every registered channel. Equity, F&O, and Commodity narrow that list and remember the last choice on the device. Choosing a channel the trader has not registered shows that fact and no calls. Choosing All names any channel left out. The horizon is printed on each call. There is no second row of horizon tabs. "Intraday" and "Intraday to 7 days" stay different text unless a channel adapter maps them on purpose. Closed calls stay behind the separate control that reveals stale and expired signals.
 
-On the detail screen the trader can also see the risk-reward of each target, measured from the trigger to the target and from the trigger to the stop. That figure does not change the suggested quantity. If one contract lot would lose more than the maximum rupee risk, the quantity is none and the screen says so.
+The home row shows the first target's risk-reward as T1 RR. On the detail screen the trader can also see the risk-reward of each target, measured from the trigger to the target and from the trigger to the stop. That figure does not change the suggested quantity. If one contract lot would lose more than the maximum rupee risk, the quantity is none and the screen says so.
 
 The trader should be able to see three different facts at once:
 

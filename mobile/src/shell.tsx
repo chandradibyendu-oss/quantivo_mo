@@ -5,6 +5,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { api } from "@/api";
 import { useAuth } from "@/auth";
+import { useLinks } from "@/links";
+import { SoundMark, toggleMuted, unlockSound, useSound } from "@/sound";
 import type { MeOut } from "@/types";
 import { colors, ui } from "@/ui";
 
@@ -19,6 +21,7 @@ const places: Item[] = [
   { href: "/scanners", label: "Scanners", current: (path) => path.startsWith("/scanners") },
   { href: "/orders", label: "Orders", current: (path) => path.startsWith("/orders") },
   { href: "/account", label: "Account", current: (path) => path.startsWith("/account") },
+  { href: "/settings", label: "Settings", current: (path) => path.startsWith("/settings") },
 ];
 
 export function AppShell({
@@ -34,8 +37,19 @@ export function AppShell({
 }) {
   const { userId, signOut } = useAuth();
   const path = usePathname();
+  const sound = useSound();
+  const links = useLinks(Boolean(userId));
   const [open, setOpen] = useState(false);
   const [admin, setAdmin] = useState(false);
+
+  useEffect(() => {
+    if (typeof document === "undefined") {
+      return;
+    }
+    const unlock = () => unlockSound();
+    document.addEventListener("pointerdown", unlock);
+    return () => document.removeEventListener("pointerdown", unlock);
+  }, []);
 
   useEffect(() => {
     if (!userId) {
@@ -78,6 +92,7 @@ export function AppShell({
           accessibilityState={onBack && !open ? undefined : { expanded: open }}
           style={ui.menuButton}
           onPress={() => {
+            links.close();
             if (onBack && !open) {
               onBack();
               return;
@@ -94,7 +109,71 @@ export function AppShell({
             {title}
           </Text>
         )}
+        {userId && links.shown ? (
+          <Pressable
+            nativeID="live-link"
+            accessibilityRole="button"
+            accessibilityLabel={`${links.word}. ${links.detail}`}
+            accessibilityState={{ expanded: links.open }}
+            style={ui.liveButton}
+            onPress={links.toggle}
+          >
+            <View
+              style={{
+                width: 12,
+                height: 12,
+                borderRadius: 6,
+                backgroundColor: links.light === "green" ? colors.buy : links.light === "amber" ? "#B86E00" : colors.sell,
+              }}
+            />
+            <Text style={ui.liveWord}>{links.word}</Text>
+          </Pressable>
+        ) : null}
+        {userId ? (
+          <Pressable
+            nativeID="mute-all"
+            accessibilityRole="button"
+            accessibilityLabel={sound.muted ? "Unmute all sounds" : "Mute all sounds"}
+            accessibilityState={{ checked: sound.muted }}
+            style={ui.menuButton}
+            onPress={() => {
+              unlockSound();
+              toggleMuted();
+            }}
+          >
+            <SoundMark muted={sound.muted} />
+          </Pressable>
+        ) : null}
       </View>
+      {!open && links.shown && links.banners.length > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={links.banners.join(" ")}
+          style={[
+            ui.liveStrip,
+            { backgroundColor: links.light === "amber" ? "#F3E6C8" : "#F6E4E1" },
+          ]}
+          onPress={links.toggle}
+        >
+          {links.banners.map((line) => (
+            <Text key={line} style={ui.liveStripText}>
+              {line}
+            </Text>
+          ))}
+        </Pressable>
+      ) : null}
+      {!open && links.open ? (
+        <View style={ui.liveSheet}>
+          {links.links.map((line) => (
+            <View key={line.code} style={ui.liveRow}>
+              <Text style={ui.rowTitle}>
+                {line.name} · {line.word}
+              </Text>
+              <Text style={ui.meta}>{line.detail}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
       {open ? (
         <View style={ui.menuList}>
           {items.map((item) => {

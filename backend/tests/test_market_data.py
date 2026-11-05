@@ -168,3 +168,21 @@ def test_a_failed_refresh_leaves_the_saved_day_in_place(db, monkeypatch):
         assert db.scalar(select(func.count()).select_from(MinuteBar)) == 1
     finally:
         clear_history_cache()
+
+
+def test_history_does_not_call_fyers_when_sign_in_failed(monkeypatch):
+    from app.modules.progress.history import _pull
+
+    monkeypatch.setattr("app.modules.quotes.session.ensure_access_token", lambda **_kwargs: False)
+
+    def opened(*_args, **_kwargs):
+        raise AssertionError("Fyers was called")
+
+    monkeypatch.setattr("app.modules.progress.history._open", opened)
+    clear_data_budget()
+    clear_history_cache()
+    try:
+        _pull("NSE:SBIN-EQ", datetime(2026, 10, 29, tzinfo=UTC).date())
+    finally:
+        clear_history_cache()
+        clear_data_budget()

@@ -172,7 +172,9 @@ Physical names, keys, and the phase that first inserts a row:
 | `id` | uuid | no | Profile identifier |
 | `user_id` | uuid | no | Account, unique |
 | `capital_allocation_inr` | numeric(18,2) | no | Cash set aside. Positive. Not the quantity numerator. Default `50000.00` |
-| `max_risk_inr` | numeric(18,2) | no | Maximum loss used for quantity. Positive and at most the capital. Default `500.00` |
+| `max_risk_inr` | numeric(18,2) | no | Maximum loss used when the basis is maximum loss. Positive and at most the capital. Default `500.00` |
+| `quantity_basis` | varchar(16) | no | `risk` or `amount`. Default `risk` |
+| `trade_amount_inr` | numeric(18,2) | yes | Fixed rupee amount per trade when the basis is `amount`. Positive and at most the capital |
 | `max_quantity` | integer | yes | Optional share or unit cap. Default `500` |
 | `max_exposure_inr` | numeric(18,2) | yes | Optional notional cap. Default `200000.00` |
 | `allowed_products` | jsonb | no | `MIS`, `CNC`, or both. Default both |
@@ -403,7 +405,7 @@ flowchart LR
 | `broker_accounts` | Connect simulated broker | The same simulated reference and segment `NSE` |
 | `audit_events` | The actions above, and Prepare order | Action name, entity, and a payload checked for secret-like keys. Prepare order writes `order.refused` or `order.rejected_validation`. It does not write an order row |
 
-The signal list and the signal detail only read. Suggested quantity is `floor(maximum loss / distance from trigger to stop)`, then lot and caps. Risk-reward is the distance from the trigger to a target divided by the distance from the trigger to the stop. Neither figure is stored.
+The signal list and the signal detail only read. Suggested quantity is `floor(maximum loss / distance from trigger to stop)`, then lot and caps. Risk-reward is the distance from the trigger to a target divided by the distance from the trigger to the stop. The home row shows that figure for the first target. An NSE cash size is read from the Nifty index lists cached on this worker. The running API reads those files again from NSE when the saved copy is older than one day. The size is not stored. Neither figure is stored.
 
 ### 4.2 What exists and stays empty in Phase 1
 

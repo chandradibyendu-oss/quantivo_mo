@@ -1,8 +1,9 @@
 """Read and save channel feed settings, and ingest posts the worker already fetched."""
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from urllib.parse import urlparse
 
 from sqlalchemy import select
@@ -12,12 +13,20 @@ from app.core.config import get_settings
 from app.core.database import utcnow
 from app.core.errors import AppError
 from app.modules.audit.service import record
-from app.modules.feeds.equity_parser import continue_equity_call, parse_equity_call
+from app.modules.feeds.equity_parser import (
+    ParsedEquityCall,
+    align_prices,
+    continue_equity_call,
+    parse_equity_call,
+    realistic_stop,
+    supplement_levels,
+)
 from app.modules.feeds.models import SourceFeed
 from app.modules.feeds.normalize import external_ref_for, to_signal
 from app.modules.feeds.options import validate_feed_options
 from app.modules.feeds.window import in_equity_window
 from app.modules.scanners.models import Scanner, SourceChannel
+from app.modules.signals.models import Signal
 from app.modules.signals.service import IngestOutcome, ingest
 
 logger = logging.getLogger("quantivo.feeds")
@@ -32,6 +41,7 @@ class ChannelPost:
     message_id: int
     sent_at: datetime
     text: str
+    reply_to: int | None = None
 
 
 @dataclass(frozen=True)
@@ -142,7 +152,7 @@ def reader_state(feed: SourceFeed) -> tuple[str, str]:
 
 
 def scanner_feed_mode(db: Session, scanner_id) -> str:
-    """How the phone should read this scanner. Sample calls stay only while the kind is none."""
+    """How the phone should read this scanner. Sample calls stay only while every feed kind is none."""
 
     feeds = db.scalars(
         select(SourceFeed)
@@ -151,14 +161,16 @@ def scanner_feed_mode(db: Session, scanner_id) -> str:
             SourceChannel.scanner_id == scanner_id,
             SourceChannel.status == "active",
             SourceFeed.status == "active",
-            SourceFeed.kind == "telegram",
+            SourceFeed.kind.in_(("telegram", "http_api")),
         )
     ).all()
     if not feeds:
         return "mock"
-    if get_settings().telegram_login_configured:
-        return "telegram"
-    return "telegram_pending"
+    if any(feed.kind == "telegram" for feed in feeds):
+        if get_settings().telegram_login_configured:
+            return "telegram"
+        return "telegram_pending"
+    return "http_api"
 
 
 def poll_telegram_feeds(
@@ -193,21 +205,33 @@ def poll_telegram_feeds(
         if feed.history_synced_at is None and fetch_history is not None:
             tally = {"created": 0, "unchanged": 0, "revised": 0, "skipped": 0}
             carried: list[ChannelPost] = []
+            pending_replies: list[ChannelPost] = []
 
             def take(batch: list[ChannelPost]) -> None:
                 # History arrives newest first. Keep the oldest post so the next
                 # older batch can still see the message posted immediately after it.
+                # A reply whose call is in an older batch is kept the same way.
                 context_ids = {item.message_id for item in carried}
                 _count_posts(
                     db,
                     channel,
-                    [*batch, *carried],
+                    [*batch, *carried, *pending_replies],
                     tally,
                     context_ids=context_ids,
                 )
                 carried.clear()
+                pending_replies.clear()
                 if batch:
                     carried.append(min(batch, key=lambda item: item.message_id))
+                    oldest = min(item.message_id for item in batch)
+                    pending_replies.extend(
+                        item
+                        for item in batch
+                        if item.reply_to is not None
+                        and item.reply_to < oldest
+                        and parse_equity_call(item.text) is None
+                    )
+                    del pending_replies[:-40]
                 db.commit()
                 logger.info(
                     "telegram history batch channel=%s created=%s unchanged=%s "
@@ -244,7 +268,12 @@ def _count_posts(
     context_ids: set[int] | None = None,
 ) -> None:
     context = context_ids or set()
-    ordered = sorted(posts, key=lambda post: post.message_id)
+    unique = {post.message_id: post for post in posts}
+    ordered = sorted(unique.values(), key=lambda post: post.message_id)
+    replies: dict[int, list[ChannelPost]] = {}
+    for post in ordered:
+        if post.reply_to is not None:
+            replies.setdefault(post.reply_to, []).append(post)
     used_follow_up: set[int] = set()
     for index, post in enumerate(ordered):
         if post.message_id in context:
@@ -252,8 +281,25 @@ def _count_posts(
         if post.message_id in used_follow_up:
             tally["skipped"] += 1
             continue
+        extras: list[ChannelPost] = []
         follow_up = ordered[index + 1] if index + 1 < len(ordered) else None
-        outcome, consumed = _ingest_post(db, channel, post, follow_up)
+        if _immediate_follow_up(post, follow_up) is not None and follow_up is not None:
+            extras.append(follow_up)
+        for reply in replies.get(post.message_id, []):
+            if reply.message_id not in {item.message_id for item in extras}:
+                extras.append(reply)
+        text = post.text
+        for extra in extras:
+            if continue_equity_call(text, extra.text) is None:
+                continue
+            text = f"{text.rstrip()}\n{extra.text.lstrip()}"
+            used_follow_up.add(extra.message_id)
+        outcome, consumed = _ingest_post(
+            db,
+            channel,
+            replace(post, text=text),
+            None,
+        )
         if consumed and follow_up is not None:
             used_follow_up.add(follow_up.message_id)
         if outcome is None:
@@ -274,13 +320,18 @@ def _ingest_post(
 ) -> tuple[IngestOutcome | None, bool]:
     if not in_equity_window(post.sent_at):
         return None, False
+    filled = _apply_stored_reply(db, channel, post)
+    if filled is not None:
+        return filled, False
     parsed = parse_equity_call(post.text)
     consumed = False
-    if parsed is None:
+    if parsed is None or not (parsed.stop_loss is not None and parsed.targets):
         nxt = _immediate_follow_up(post, follow_up)
         if nxt is not None:
-            parsed = continue_equity_call(post.text, nxt.text)
-            consumed = parsed is not None
+            merged = continue_equity_call(post.text, nxt.text)
+            if merged is not None:
+                parsed = merged
+                consumed = True
     if parsed is None:
         return None, False
     try:
@@ -295,6 +346,78 @@ def _ingest_post(
         correlation_id="feed-worker",
     )
     return outcome, consumed
+
+
+def _apply_stored_reply(
+    db: Session,
+    channel: SourceChannel,
+    post: ChannelPost,
+) -> IngestOutcome | None:
+    """Fill a stored call when this message replies to it with a stop or targets."""
+
+    if post.reply_to is None:
+        return None
+    levels = supplement_levels(post.text)
+    if levels is None:
+        return None
+    try:
+        ref = external_ref_for(post.channel_id, post.reply_to)
+    except ValueError:
+        return None
+    existing = db.scalar(
+        select(Signal).where(
+            Signal.scanner_id == channel.scanner_id,
+            Signal.external_ref == ref,
+        )
+    )
+    if existing is None:
+        return None
+    stop, targets = _filled_levels(existing, levels)
+    if stop == existing.stop_loss and _same_targets(existing.targets, targets):
+        return None
+    note = existing.provider_note
+    if levels[0] is not None and note and "Estimated stop." in note:
+        kept = [line for line in note.splitlines() if not line.startswith("Estimated stop.")]
+        note = "\n".join(kept).strip() or None
+    parsed = ParsedEquityCall(
+        horizon_raw=existing.horizon_raw,
+        name_raw=existing.symbol,
+        buy_above=existing.trigger_price,
+        stop_loss=stop,
+        targets=targets,
+    )
+    draft = to_signal(parsed, channel=channel, external_ref=ref, published_at=existing.published_at)
+    draft = replace(draft, provider_note=note)
+    return ingest(
+        db,
+        scanner_id=channel.scanner_id,
+        draft=draft,
+        correlation_id="feed-worker",
+    )
+
+
+def _filled_levels(
+    existing: Signal,
+    levels: tuple[Decimal | None, tuple[Decimal, ...]],
+) -> tuple[Decimal | None, tuple[Decimal, ...]]:
+    incoming_stop, incoming_targets = levels
+    estimated = bool(existing.provider_note and "Estimated stop." in existing.provider_note)
+    stop = existing.stop_loss
+    if incoming_stop is not None and (stop is None or estimated):
+        stop = realistic_stop(existing.trigger_price, incoming_stop)
+    targets = tuple(Decimal(str(item["price"])) for item in existing.targets)
+    if incoming_targets and not targets:
+        targets = incoming_targets
+        if stop is not None:
+            targets = tuple(
+                align_prices("BUY", existing.trigger_price, stop, list(targets))[2]
+            )
+    return stop, targets
+
+
+def _same_targets(stored: list, targets: tuple[Decimal, ...]) -> bool:
+    stored_prices = [Decimal(str(item["price"])) for item in stored]
+    return stored_prices == list(targets)
 
 
 def _immediate_follow_up(post: ChannelPost, follow_up: ChannelPost | None) -> ChannelPost | None:

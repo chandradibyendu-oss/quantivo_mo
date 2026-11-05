@@ -8,6 +8,7 @@ import { shownTargets } from "@/targets";
 import { useAuth } from "@/auth";
 import { GuideMark, StarMark } from "@/guide";
 import { ChartMark } from "@/marks";
+import { hearCalls, SoundMark, toggleScannerMute, unlockSound, useSound } from "@/sound";
 import { AppShell } from "@/shell";
 import type { ScannerOut, SignalCard, SignalListOut, TraderChannel } from "@/types";
 import { colors, ui } from "@/ui";
@@ -54,6 +55,9 @@ function feedLabel(mode: SignalListOut["feed_mode"] | undefined): string {
   if (mode === "telegram_pending") {
     return "Telegram selected, worker login not set";
   }
+  if (mode === "http_api") {
+    return "PDL Sweep";
+  }
   return "Sample calls until Telegram is configured";
 }
 
@@ -78,8 +82,11 @@ export default function SignalListScreen() {
   const openedHistory = useRef(false);
   const seenScanner = useRef("");
   const requestSeq = useRef(0);
+  const refreshing = useRef(false);
   const historySeq = useRef(0);
   const feedCache = useRef(new Map<string, SignalListOut>());
+  const heldRef = useRef<ScannerOut[]>([]);
+  const sound = useSound();
 
   const load = useCallback(async (nextView: "actionable" | "all", nextChannel: string) => {
     const seq = ++requestSeq.current;
@@ -101,7 +108,9 @@ export default function SignalListScreen() {
     }
     scannerRef.current = chosen;
     setScanner(chosen);
-    setHeld(catalogue.filter((item) => item.entitlement_status === "active"));
+    const active = catalogue.filter((item) => item.entitlement_status === "active");
+    heldRef.current = active;
+    setHeld(active);
     if (chosen && seenScanner.current !== chosen.id) {
       seenScanner.current = chosen.id;
       openedHistory.current = false;
@@ -136,6 +145,9 @@ export default function SignalListScreen() {
     viewRef.current = nextView;
     feedCache.current.set(`${nextView}:${nextChannel}`, body);
     setFeed(body);
+    if (nextView === "actionable" && nextChannel === "all") {
+      hearCalls(chosen.id, chosen.name, body.signals);
+    }
     if (!openedHistory.current && nextChannel === "all") {
       openedHistory.current = true;
       if (nextView !== "all" && body.feed_mode !== "mock") {
@@ -153,21 +165,39 @@ export default function SignalListScreen() {
 
   const refreshCalls = useCallback(async () => {
     const chosen = scannerRef.current;
-    if (!chosen || chosen.entitlement_status !== "active") {
+    if (!chosen || chosen.entitlement_status !== "active" || refreshing.current) {
       return;
     }
+    refreshing.current = true;
     const seq = ++requestSeq.current;
     const nextChannel = channelRef.current;
     const nextView = viewRef.current;
     const channelQuery = nextChannel === "all" ? "" : `&channel_id=${nextChannel}`;
-    const body = await api<SignalListOut>(
-      `/api/v1/signals?scanner_id=${chosen.id}&view=${nextView}${channelQuery}`,
-    );
-    if (seq !== requestSeq.current || channelRef.current !== nextChannel || viewRef.current !== nextView) {
-      return;
+    try {
+      const body = await api<SignalListOut>(
+        `/api/v1/signals?scanner_id=${chosen.id}&view=${nextView}${channelQuery}`,
+      );
+      if (seq !== requestSeq.current || channelRef.current !== nextChannel || viewRef.current !== nextView) {
+        return;
+      }
+      feedCache.current.set(`${nextView}:${nextChannel}`, body);
+      setFeed(body);
+      if (nextView === "actionable" && nextChannel === "all") {
+        hearCalls(chosen.id, chosen.name, body.signals);
+      }
+      for (const other of heldRef.current) {
+        if (other.id === chosen.id && nextView === "actionable" && nextChannel === "all") {
+          continue;
+        }
+        const otherBody = await api<SignalListOut>(`/api/v1/signals?scanner_id=${other.id}&view=actionable`);
+        if (seq !== requestSeq.current) {
+          return;
+        }
+        hearCalls(other.id, other.name, otherBody.signals);
+      }
+    } finally {
+      refreshing.current = false;
     }
-    feedCache.current.set(`${nextView}:${nextChannel}`, body);
-    setFeed(body);
   }, []);
 
   useFocusEffect(
@@ -289,16 +319,30 @@ export default function SignalListScreen() {
       >
         {held.map((item) => {
           const selected = item.id === scanner?.id;
+          const scannerMuted = sound.scanners.includes(item.id);
           return (
-            <Pressable
-              key={item.id}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              style={[ui.tab, selected ? ui.tabOn : null]}
-              onPress={() => openScanner(item.id)}
-            >
-              <Text style={selected ? ui.barTabText : ui.barTabTextOff}>{item.name}</Text>
-            </Pressable>
+            <View key={item.id} style={{ flexDirection: "row", alignItems: "center" }}>
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                style={[ui.tab, selected ? ui.tabOn : null]}
+                onPress={() => openScanner(item.id)}
+              >
+                <Text style={selected ? ui.barTabText : ui.barTabTextOff}>{item.name}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={scannerMuted ? `Unmute ${item.name}` : `Mute ${item.name}`}
+                onPress={() => {
+                  unlockSound();
+                  toggleScannerMute(item.id);
+                }}
+                hitSlop={10}
+                style={{ width: 32, height: 36, alignItems: "center", justifyContent: "center" }}
+              >
+                <SoundMark muted={scannerMuted} size={16} />
+              </Pressable>
+            </View>
           );
         })}
       </ScrollView>
@@ -458,7 +502,7 @@ export default function SignalListScreen() {
                 <Text style={ui.lead}>
                   {feed.feed_mode === "telegram_pending"
                     ? "Sample calls are hidden. Set this worker's Telegram login to load history and new posts."
-                    : feed.feed_mode === "telegram"
+                    : feed.feed_mode === "telegram" || feed.feed_mode === "http_api"
                       ? "No channel calls in this view yet."
                       : "No calls in this view."}
                 </Text>
@@ -517,13 +561,19 @@ function SignalRow({ signal }: { signal: SignalCard }) {
             </View>
           </View>
           {signal.stars != null ? (
-            <StarMark
-              count={signal.stars}
-              hint={signal.star_hint ?? "The desk's 7-day target touch rating."}
-            />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <StarMark
+                count={signal.stars}
+                hint={signal.star_hint ?? "The desk's 7-day target touch rating."}
+              />
+              {signal.hit_rate != null ? <Text style={ui.callMeta}>{signal.hit_rate}% in 7 days</Text> : null}
+            </View>
           ) : null}
           <Text style={ui.callMeta}>
+            {signal.cap_label ? `${signal.cap_label} · ` : ""}
             {signal.horizon_raw} · {signal.channel_name} · {ageLabel(signal.published_at)}
+            {signal.sweep_time ? ` · Sweep ${signal.sweep_time}` : ""}
+            {signal.earlier_hit_label ? ` · ${signal.earlier_hit_label}` : ""}
           </Text>
           <Text style={ui.callPrice}>
             {traded ? (
@@ -533,13 +583,22 @@ function SignalRow({ signal }: { signal: SignalCard }) {
                   {traded.price}
                   {traded.change}
                 </Text>
+                {signal.from_entry_percent ? ` · from entry ${signal.from_entry_percent}%` : ""}
                 {" · "}
               </Text>
             ) : null}
-            Trigger {signal.provider_values.trigger_price} · Stop {signal.provider_values.stop_loss}
-            {shownTargets(signal.provider_values.targets)
-              .map((target) => ` · ${target.label} ${target.price}`)
-              .join("")}
+            Trigger {signal.provider_values.trigger_price} · Stop{" "}
+            {signal.provider_values.stop_loss ?? "Waiting"}
+            {signal.provider_values.note?.includes("Estimated stop.") ? " estimated" : ""}
+            {signal.provider_values.targets.length === 0
+              ? " · Waiting"
+              : shownTargets(signal.provider_values.targets)
+                  .map((target) => ` · ${target.label} ${target.price}`)
+                  .join("")}
+            {signal.target_gain_percent ? ` · gain ${signal.target_gain_percent}%` : ""}
+            {signal.provider_values.targets[0]?.risk_reward
+              ? ` · T1 RR ${signal.provider_values.targets[0].risk_reward}`
+              : ""}
           </Text>
         </Pressable>
       </Link>
