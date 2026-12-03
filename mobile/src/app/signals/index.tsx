@@ -1,6 +1,7 @@
+import * as SecureStore from "expo-secure-store";
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Platform, Pressable, ScrollView, Text, View } from "react-native";
 
 import { api, ApiRequestError } from "@/api";
 import { quoteTone } from "@/quote";
@@ -10,7 +11,7 @@ import { GuideMark, StarMark } from "@/guide";
 import { ChartMark } from "@/marks";
 import { hearCalls, SoundMark, toggleScannerMute, unlockSound, useSound } from "@/sound";
 import { AppShell } from "@/shell";
-import type { ScannerOut, SignalCard, SignalListOut, TraderChannel } from "@/types";
+import type { ScannerOut, SignalCard, SignalListOut, TraderChannel, WatchPin } from "@/types";
 import { colors, ui } from "@/ui";
 
 function ageLabel(publishedAt: string): string {
@@ -32,33 +33,49 @@ function ageLabel(publishedAt: string): string {
   return new Date(publishedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }
 
-function rememberedScanner(): string {
-  try {
-    return sessionStorage.getItem("quantivo.scanner") ?? "";
-  } catch {
-    return "";
+const SCANNER_KEY = "quantivo.scanner";
+let scannerMemory = "";
+
+async function rememberedScanner(): Promise<string> {
+  if (Platform.OS === "web") {
+    try {
+      return sessionStorage.getItem(SCANNER_KEY) ?? scannerMemory;
+    } catch {
+      return scannerMemory;
+    }
   }
+  if (scannerMemory) {
+    return scannerMemory;
+  }
+  try {
+    scannerMemory = (await SecureStore.getItemAsync(SCANNER_KEY)) ?? "";
+  } catch {
+    scannerMemory = "";
+  }
+  return scannerMemory;
 }
 
 function rememberScanner(id: string) {
-  try {
-    sessionStorage.setItem("quantivo.scanner", id);
-  } catch {
-    // A native build has no browser session storage.
+  scannerMemory = id;
+  if (Platform.OS === "web") {
+    try {
+      sessionStorage.setItem(SCANNER_KEY, id);
+    } catch {
+      // The choice still applies for this visit.
+    }
+    return;
   }
+  void SecureStore.setItemAsync(SCANNER_KEY, id).catch(() => undefined);
 }
 
-function feedLabel(mode: SignalListOut["feed_mode"] | undefined): string {
-  if (mode === "telegram") {
-    return "Telegram";
-  }
+function feedNotice(mode: SignalListOut["feed_mode"] | undefined): string | null {
   if (mode === "telegram_pending") {
-    return "Telegram selected, worker login not set";
+    return "Telegram is not signed in.";
   }
-  if (mode === "http_api") {
-    return "PDL Sweep";
+  if (mode === "mock") {
+    return "Sample calls until Telegram is configured.";
   }
-  return "Sample calls until Telegram is configured";
+  return null;
 }
 
 export default function SignalListScreen() {
@@ -87,16 +104,23 @@ export default function SignalListScreen() {
   const feedCache = useRef(new Map<string, SignalListOut>());
   const heldRef = useRef<ScannerOut[]>([]);
   const sound = useSound();
+  const [pins, setPins] = useState<Set<string>>(new Set());
 
   const load = useCallback(async (nextView: "actionable" | "all", nextChannel: string) => {
     const seq = ++requestSeq.current;
     const historyTicket = ++historySeq.current;
     setError(null);
-    const catalogue = await api<ScannerOut[]>("/api/v1/scanners");
+    const [catalogue, pinRows] = await Promise.all([
+      api<ScannerOut[]>("/api/v1/scanners"),
+      api<WatchPin[]>("/api/v1/watchlist/pins").catch(() => [] as WatchPin[]),
+    ]);
+    if (seq === requestSeq.current) {
+      setPins(new Set(pinRows.map((row) => `${row.exchange}:${row.symbol}`)));
+    }
     if (seq !== requestSeq.current) {
       return;
     }
-    const remembered = rememberedScanner();
+    const remembered = await rememberedScanner();
     const chosen =
       catalogue.find((item) => item.id === requested) ??
       catalogue.find((item) => item.id === remembered && item.entitlement_status === "active") ??
@@ -300,6 +324,44 @@ export default function SignalListScreen() {
     }
   }
 
+  async function togglePin(signal: SignalCard) {
+    const key = `${signal.exchange}:${signal.symbol}`;
+    const on = pins.has(key);
+    setPins((current) => {
+      const next = new Set(current);
+      if (on) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+    try {
+      if (on) {
+        await api(
+          `/api/v1/watchlist?symbol=${encodeURIComponent(signal.symbol)}&exchange=${encodeURIComponent(signal.exchange)}`,
+          { method: "DELETE" },
+        );
+      } else {
+        await api("/api/v1/watchlist", {
+          method: "PUT",
+          body: JSON.stringify({ symbol: signal.symbol, exchange: signal.exchange }),
+        });
+      }
+    } catch (caught) {
+      setPins((current) => {
+        const next = new Set(current);
+        if (on) {
+          next.add(key);
+        } else {
+          next.delete(key);
+        }
+        return next;
+      });
+      setError(caught instanceof ApiRequestError ? caught.message : "The watchlist could not be changed.");
+    }
+  }
+
   if (!ready || !userId) {
     return (
       <AppShell title="Home">
@@ -314,7 +376,7 @@ export default function SignalListScreen() {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        style={ui.barTabs}
+        style={{ flexGrow: 0 }}
         contentContainerStyle={ui.tabRow}
       >
         {held.map((item) => {
@@ -368,7 +430,13 @@ export default function SignalListScreen() {
         style={{ flex: 1 }}
         data={rows}
         keyExtractor={(signal) => signal.id}
-        renderItem={({ item }) => <SignalRow signal={item} />}
+        renderItem={({ item }) => (
+          <SignalRow
+            signal={item}
+            pinned={pins.has(`${item.exchange}:${item.symbol}`)}
+            onPin={() => void togglePin(item)}
+          />
+        )}
         initialNumToRender={12}
         maxToRenderPerBatch={8}
         windowSize={5}
@@ -383,9 +451,9 @@ export default function SignalListScreen() {
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 28 }}
         ListHeaderComponent={
           <View>
-            <Text style={ui.meta}>
-              {scanner ? `${scanner.provider_name} · ${feedLabel(feed?.feed_mode)}` : "Loading the catalogue"}
-            </Text>
+            {!scanner ? <Text style={ui.meta}>Loading the catalogue</Text> : null}
+            {feedNotice(feed?.feed_mode) ? <Text style={ui.meta}>{feedNotice(feed?.feed_mode)}</Text> : null}
+            {feed?.desk_warning ? <Text style={ui.error}>{feed.desk_warning}</Text> : null}
             {error ? <Text style={ui.error}>{error}</Text> : null}
             {needsActivation ? (
               <View style={ui.card}>
@@ -523,6 +591,37 @@ export default function SignalListScreen() {
   );
 }
 
+function PinMark({ pinned }: { pinned: boolean }) {
+  const ink = pinned ? colors.accent : colors.secondary;
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no" style={{ width: 22, height: 22 }}>
+      <View
+        style={{
+          position: "absolute",
+          top: 1,
+          left: 7,
+          width: 8,
+          height: 8,
+          borderRadius: 4,
+          borderWidth: 2,
+          borderColor: ink,
+          backgroundColor: pinned ? ink : "transparent",
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          top: 8,
+          left: 10,
+          width: 2,
+          height: 12,
+          backgroundColor: ink,
+        }}
+      />
+    </View>
+  );
+}
+
 function quoted(signal: SignalCard): boolean {
   return signal.segment === "equity" && signal.guide !== "no_symbol";
 }
@@ -540,7 +639,7 @@ function priceLine(signal: SignalCard): { label: string; price: string; color?: 
   };
 }
 
-function SignalRow({ signal }: { signal: SignalCard }) {
+function SignalRow({ signal, pinned, onPin }: { signal: SignalCard; pinned: boolean; onPin: () => void }) {
   const sideColor = signal.side === "SELL" ? colors.sell : colors.buy;
   const traded = priceLine(signal);
   return (
@@ -548,11 +647,9 @@ function SignalRow({ signal }: { signal: SignalCard }) {
       <Link href={`/signals/${signal.id}`} asChild>
         <Pressable style={{ flex: 1, cursor: "pointer" }}>
           <View style={ui.callTop}>
-            <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Text style={[ui.symbol, { flexShrink: 1 }]} numberOfLines={1}>
-                {signal.symbol}
-              </Text>
-              <Text style={[ui.side, { color: sideColor }]}>{signal.side}</Text>
+            <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+              <Text style={[ui.symbol, { flexShrink: 0, maxWidth: "100%" }]}>{signal.symbol}</Text>
+              <Text style={[ui.side, { color: sideColor, flexShrink: 0 }]}>{signal.side}</Text>
               <GuideMark code={signal.guide} label={signal.guide_label} hint={signal.guide_hint} />
             </View>
             <View style={ui.qtyCol}>
@@ -602,6 +699,16 @@ function SignalRow({ signal }: { signal: SignalCard }) {
           </Text>
         </Pressable>
       </Link>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={pinned ? `Remove ${signal.symbol} from the watchlist` : `Pin ${signal.symbol}`}
+        accessibilityState={{ selected: pinned }}
+        onPress={onPin}
+        hitSlop={6}
+        style={ui.chartIcon}
+      >
+        <PinMark pinned={pinned} />
+      </Pressable>
       {quoted(signal) ? (
         <Link href={`/signals/${signal.id}/chart?from=list`} push asChild>
           <Pressable style={ui.chartIcon} accessibilityRole="link" accessibilityLabel={`Chart for ${signal.symbol}`}>
