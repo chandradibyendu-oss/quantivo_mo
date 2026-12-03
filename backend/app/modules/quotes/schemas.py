@@ -27,6 +27,29 @@ class FyersConnectOut(BaseModel):
     url: str
 
 
+class QuantivoGapRepairOut(BaseModel):
+    running: bool = False
+    started_at: str | None = None
+    finished_at: str | None = None
+    ok: bool | None = None
+    detail: str | None = None
+    success_count: int | None = None
+    failed_count: int | None = None
+    already_present_count: int | None = None
+
+
+class QuantivoDeskOut(BaseModel):
+    ops_base_url: str
+    session_active: bool = False
+    totp_ready: bool = False
+    totp_blocked: bool = False
+    totp_blocked_until: str | None = None
+    access_until: str | None = None
+    detail: str = ""
+    last_error: str | None = None
+    gap_repair: QuantivoGapRepairOut = QuantivoGapRepairOut()
+
+
 class LinkOut(BaseModel):
     code: str
     name: str

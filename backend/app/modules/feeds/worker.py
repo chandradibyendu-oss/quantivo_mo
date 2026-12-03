@@ -11,7 +11,7 @@ from app.core.database import get_session_factory, utcnow
 from app.core.logging import configure_logging
 from app.modules.feeds.http_source import fetch_json
 from app.modules.feeds.normalize import rematch_channel_names
-from app.modules.feeds.pdl_sweep import http_unread, http_unread_names, poll_http_feeds
+from app.modules.feeds.pdl_sweep import desk_warning, http_unread, http_unread_names, poll_http_feeds
 from app.modules.feeds.pulse import write_pulse
 from app.modules.feeds.service import poll_telegram_feeds
 from app.modules.feeds.telegram_source import fetch_recent, walk_history
@@ -67,6 +67,7 @@ def main() -> int:
             http_unread=http_unread(),
             http_names=http_unread_names(),
             telegram=report.login,
+            desk_warning=desk_warning(),
         )
         if report.login in {"unused", "not_configured"} and http_report.channels == 0:
             if report.login == "unused":

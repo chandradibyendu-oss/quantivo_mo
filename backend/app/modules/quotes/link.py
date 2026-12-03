@@ -129,7 +129,7 @@ def broker_link(*, status: str, known: bool) -> LinkLine:
             "Zerodha is signed in until 6:00 AM IST. Margin uses that session.",
         )
     if status == "expired":
-        text = "Zerodha signed out at 6:00 AM. Margin is not live. Sign in again from Account."
+        text = "Zerodha signed out at 6:00 AM. Margin is not live. Sign in again from Broker."
         return LinkLine("zerodha", "Zerodha", "down", "red", text, text)
     if status == "not_set" or not known:
         return LinkLine(
@@ -140,7 +140,7 @@ def broker_link(*, status: str, known: bool) -> LinkLine:
             None,
             "Zerodha is not signed in. Prices do not use it.",
         )
-    text = "Zerodha is signed out. Margin is not live. Sign in again from Account."
+    text = "Zerodha is signed out. Margin is not live. Sign in again from Broker."
     return LinkLine("zerodha", "Zerodha", "down", "red", text, text)
 
 
@@ -153,6 +153,7 @@ def call_link(
     http_unread: int,
     http_names: list[str] | None = None,
     failed_names: list[str] | None = None,
+    desk_warning: str | None = None,
 ) -> LinkLine:
     if http_feeds + telegram_feeds == 0:
         return LinkLine(
@@ -179,6 +180,10 @@ def call_link(
         named = _joined(failed_names) or _joined(http_names) or "Q Scanner"
         text = f"New calls are not coming in. {named} could not be read."
         return LinkLine("calls", "Calls", "down", "red", text, text)
+    if desk_warning:
+        text = desk_warning.strip()
+        if text:
+            return LinkLine("calls", "Calls", "delayed", "amber", text, text)
     return LinkLine("calls", "Calls", "quiet", "green", None, "New calls are coming in.")
 
 
@@ -242,6 +247,7 @@ def _calls(db: Session, user_id: UUID, moment: datetime) -> LinkLine:
     age = None
     unread = 0
     failed: list[str] = []
+    desk_warn: str | None = None
     if pulse is not None:
         try:
             stamp = datetime.fromisoformat(pulse["at"])
@@ -250,6 +256,9 @@ def _calls(db: Session, user_id: UUID, moment: datetime) -> LinkLine:
             raw = pulse.get("http_names")
             if isinstance(raw, list):
                 failed = [name for name in raw if isinstance(name, str) and name.strip()]
+            warn = pulse.get("desk_warning")
+            if isinstance(warn, str) and warn.strip():
+                desk_warn = warn.strip()
         except (KeyError, TypeError, ValueError):
             age = None
     return call_link(
@@ -260,4 +269,5 @@ def _calls(db: Session, user_id: UUID, moment: datetime) -> LinkLine:
         http_unread=unread,
         http_names=http_names,
         failed_names=failed,
+        desk_warning=desk_warn,
     )

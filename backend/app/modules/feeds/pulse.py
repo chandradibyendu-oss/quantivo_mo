@@ -21,9 +21,11 @@ def write_pulse(
     http_unread: int,
     telegram: str,
     http_names: list[str] | None = None,
+    desk_warning: str | None = None,
 ) -> None:
     path = pulse_path()
     path.parent.mkdir(parents=True, exist_ok=True)
+    warning = desk_warning.strip() if isinstance(desk_warning, str) and desk_warning.strip() else None
     path.write_text(
         json.dumps(
             {
@@ -32,6 +34,7 @@ def write_pulse(
                 "http_unread": http_unread,
                 "http_names": [name for name in (http_names or []) if name.strip()],
                 "telegram": telegram,
+                "desk_warning": warning,
             }
         ),
         encoding="utf-8",

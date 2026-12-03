@@ -10,6 +10,7 @@ from app.modules.feeds.pdl_sweep import (
     calls_from_payload,
     desk_facts,
     desk_stars,
+    desk_warning,
     move_from_entry,
     outcome_guide,
     poll_http_feeds,
@@ -105,6 +106,20 @@ def test_a_pdl_scanner_is_not_described_as_telegram(db):
 def test_from_entry_follows_the_price_on_the_row():
     assert move_from_entry(Decimal("7199"), Decimal("7213")) == "+0.19"
     assert move_from_entry(Decimal("7199"), Decimal("7178")) == "-0.29"
+
+
+def test_remember_desk_warning_from_live_payload():
+    from app.modules.feeds import pdl_sweep as mod
+
+    mod._remember_desk_warning(
+        {"warning": "FYERS TOTP sign-in blocked until 10:30 IST — warmer cannot refresh."}
+    )
+    assert desk_warning() is not None
+    assert "TOTP sign-in blocked" in desk_warning()
+    mod._remember_desk_warning({"fyers_session_active": True, "warning": None})
+    assert desk_warning() is None
+    mod._remember_desk_warning({"fyers_totp_blocked": True, "fyers_totp_blocked_until": "10:30 IST"})
+    assert "TOTP sign-in blocked until 10:30 IST" in (desk_warning() or "")
 
 
 def test_desk_row_keeps_the_sweep_the_move_and_the_earlier_hit(db):
@@ -217,8 +232,26 @@ def test_the_worker_stores_today_and_history(db):
     assert report.created == 3
     assert seen["url"].endswith("/api/watchlist/pdl-sweep/live")
     assert seen["headers"] == {}
+    assert desk_warning() is None
     symbols = set(db.scalars(select(Signal.symbol).where(Signal.source_channel_id == channel.id)))
     assert symbols == {"BERGEPAINT", "TCS", "OLDNAME"}
+
+
+def test_worker_keeps_desk_warning_from_pdl_live(db):
+    _channel(db)
+
+    def fetch(_url, _headers):
+        body = _payload()
+        body["today"] = []
+        body["history"] = []
+        body["warning"] = "FYERS TOTP sign-in blocked until 10:30 IST — warmer cannot refresh."
+        body["fyers_totp_blocked"] = True
+        return body
+
+    now = datetime(2026, 10, 27, 10, 0, tzinfo=IST)
+    poll_http_feeds(db, fetch, now=now, last_polled={})
+    assert desk_warning() is not None
+    assert "TOTP sign-in blocked" in desk_warning()
 
     held = {channel_feed_id(db): now}
     again = poll_http_feeds(db, fetch, now=now + timedelta(seconds=30), last_polled=held)

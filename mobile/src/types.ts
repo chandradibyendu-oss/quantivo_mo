@@ -253,6 +253,27 @@ export type FyersConfigOut = {
   detail: string;
 };
 
+export type QuantivoDeskOut = {
+  ops_base_url: string;
+  session_active: boolean;
+  totp_ready: boolean;
+  totp_blocked: boolean;
+  totp_blocked_until: string | null;
+  access_until: string | null;
+  detail: string;
+  last_error: string | null;
+  gap_repair: {
+    running: boolean;
+    started_at: string | null;
+    finished_at: string | null;
+    ok: boolean | null;
+    detail: string | null;
+    success_count: number | null;
+    failed_count: number | null;
+    already_present_count: number | null;
+  };
+};
+
 export type FyersConnectOut = {
   url: string;
 };
@@ -308,6 +329,8 @@ export type SignalListOut = {
   registration_required?: boolean;
   selected_channel_name?: string | null;
   quote_feed?: "fyers" | "unconfigured" | "unavailable";
+  /** Quantivo PDL live warning (FYERS TOTP / warmer) via the feed worker pulse. */
+  desk_warning?: string | null;
   signals: SignalCard[];
 };
 
@@ -319,6 +342,25 @@ export type LinkLine = {
   word: string;
   banner: string | null;
   detail: string;
+};
+
+export type WatchPin = {
+  symbol: string;
+  exchange: string;
+};
+
+export type WatchItem = {
+  symbol: string;
+  exchange: string;
+  pinned: boolean;
+  saved_today: boolean;
+  saved_side: string | null;
+  scanners: string[];
+  call: SignalCard | null;
+};
+
+export type WatchListOut = {
+  items: WatchItem[];
 };
 
 export type LinksOut = {

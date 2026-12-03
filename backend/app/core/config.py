@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     broker_gateway_host: str = ""
     broker_gateway_user: str = "root"
     broker_gateway_key: str = ""
+    # Quantivo PDL host for phone Admin desk ops (FYERS sign-in + gap repair).
+    # Wave 2 on Vultr: http://127.0.0.1:8000. Else set explicitly or derive from PDL feed URL.
+    quantivo_ops_base_url: str = ""
 
     @field_validator("secret_key")
     @classmethod

@@ -4,6 +4,7 @@ import { ActivityIndicator, Linking, Pressable, ScrollView, Text, TextInput, Vie
 
 import { API_URL, api, ApiRequestError } from "@/api";
 import { useAuth } from "@/auth";
+import { backToAccount } from "@/back";
 import { AppShell } from "@/shell";
 import type {
   ChannelLookupOut,
@@ -16,6 +17,7 @@ import type {
   KiteAppOut,
   AdminOrderRow,
   MeOut,
+  QuantivoDeskOut,
   ScannerOut,
   TelegramLoginOut,
 } from "@/types";
@@ -74,6 +76,10 @@ export default function AdminScreen() {
   const { userId, ready } = useAuth();
   const [login, setLogin] = useState<TelegramLoginOut | null>(null);
   const [fyers, setFyers] = useState<FyersConfigOut | null>(null);
+  const [quantivoDesk, setQuantivoDesk] = useState<QuantivoDeskOut | null>(null);
+  const [quantivoNote, setQuantivoNote] = useState<string | null>(null);
+  const [quantivoError, setQuantivoError] = useState(false);
+  const [quantivoBusy, setQuantivoBusy] = useState(false);
   const [clocks, setClocks] = useState<CallClocksOut | null>(null);
   const [intradayMinutes, setIntradayMinutes] = useState("30");
   const [shortDays, setShortDays] = useState("30");
@@ -153,6 +159,21 @@ export default function AdminScreen() {
     setFeeds(nextFeeds);
     setOrders(nextOrders);
     setScanners(catalogue);
+    void api<QuantivoDeskOut>("/api/v1/admin/quantivo-desk")
+      .then((desk) => {
+        setQuantivoDesk(desk);
+        setQuantivoError(false);
+        setQuantivoNote(null);
+      })
+      .catch((caught: unknown) => {
+        setQuantivoDesk(null);
+        setQuantivoError(true);
+        setQuantivoNote(
+          caught instanceof ApiRequestError
+            ? caught.message
+            : "Quantivo desk host is not reachable from this phone API yet.",
+        );
+      });
     setScannerDrafts(Object.fromEntries(catalogue.map((scanner) => [scanner.id, scanner.name])));
     setProviderDrafts(Object.fromEntries(catalogue.map((scanner) => [scanner.id, scanner.provider_name])));
     setDescriptionDrafts(Object.fromEntries(catalogue.map((scanner) => [scanner.id, scanner.description])));
@@ -416,7 +437,7 @@ export default function AdminScreen() {
       setKiteSecret("");
       setKiteEdit(false);
       setKiteError(false);
-      setKiteNote("Saved. Traders sign in on Zerodha from Account. The session ends at 6:00 AM IST.");
+      setKiteNote("Saved. Traders sign in on Zerodha from Broker. The session ends at 6:00 AM IST.");
     } catch (caught) {
       setKiteError(true);
       setKiteNote(caught instanceof ApiRequestError ? caught.message : "The Kite app could not be saved.");
@@ -439,6 +460,64 @@ export default function AdminScreen() {
       setKiteNote(caught instanceof ApiRequestError ? caught.message : "The Kite app could not be removed.");
     } finally {
       setKiteSaving(false);
+    }
+  }
+
+  async function refreshQuantivoDesk() {
+    setQuantivoBusy(true);
+    setQuantivoNote(null);
+    try {
+      const desk = await api<QuantivoDeskOut>("/api/v1/admin/quantivo-desk");
+      setQuantivoDesk(desk);
+      setQuantivoError(false);
+      setQuantivoNote(null);
+    } catch (caught) {
+      setQuantivoError(true);
+      setQuantivoNote(
+        caught instanceof ApiRequestError ? caught.message : "Quantivo desk status could not be loaded.",
+      );
+    } finally {
+      setQuantivoBusy(false);
+    }
+  }
+
+  async function signInQuantivoDesk() {
+    setQuantivoBusy(true);
+    setQuantivoNote(null);
+    try {
+      const desk = await api<QuantivoDeskOut>("/api/v1/admin/quantivo-desk/sign-in", { method: "POST" });
+      setQuantivoDesk(desk);
+      setQuantivoError(false);
+      setQuantivoNote(
+        desk.session_active
+          ? "Quantivo FYERS session is active."
+          : desk.last_error || desk.detail || "Sign-in finished, but the session is still inactive.",
+      );
+    } catch (caught) {
+      setQuantivoError(true);
+      setQuantivoNote(caught instanceof ApiRequestError ? caught.message : "Quantivo sign-in failed.");
+    } finally {
+      setQuantivoBusy(false);
+    }
+  }
+
+  async function repairQuantivoDesk() {
+    setQuantivoBusy(true);
+    setQuantivoNote(null);
+    try {
+      const desk = await api<QuantivoDeskOut>("/api/v1/admin/quantivo-desk/gap-repair", { method: "POST" });
+      setQuantivoDesk(desk);
+      setQuantivoError(false);
+      setQuantivoNote(
+        desk.gap_repair.running
+          ? "Nifty 100 5m gap repair started on Quantivo. Refresh in a minute."
+          : desk.gap_repair.detail || "Gap repair requested.",
+      );
+    } catch (caught) {
+      setQuantivoError(true);
+      setQuantivoNote(caught instanceof ApiRequestError ? caught.message : "Gap repair could not be started.");
+    } finally {
+      setQuantivoBusy(false);
     }
   }
 
@@ -558,14 +637,14 @@ export default function AdminScreen() {
 
   if (!ready || !userId || ((!login || !fyers || !clocks) && !error)) {
     return (
-      <AppShell title="Admin">
+      <AppShell title="Admin" onBack={backToAccount}>
         <ActivityIndicator style={{ marginTop: 24 }} />
       </AppShell>
     );
   }
 
   return (
-    <AppShell title="Admin">
+    <AppShell title="Admin" onBack={backToAccount}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 28 }}>
         <Text style={ui.lead}>
           A provider can have more than one scanner. Each scanner has its own channels. One Telegram login is shared by every Telegram channel.
@@ -624,6 +703,61 @@ export default function AdminScreen() {
           {clockNote ? (
             <Text style={[ui.meta, { color: clockError ? colors.danger : colors.accent, marginTop: 12 }]}>
               {clockNote}
+            </Text>
+          ) : null}
+        </View>
+        <View style={ui.card}>
+          <Text style={ui.rowTitle}>Quantivo PDL desk</Text>
+          <Text style={ui.meta}>
+            Warmer FYERS session and missing-bar repair on the Quantivo host. Separate from phone quote login
+            below.
+          </Text>
+          {quantivoDesk ? (
+            <>
+              <Text style={ui.meta}>
+                {quantivoDesk.session_active ? "Session active" : "Session inactive"}
+                {quantivoDesk.totp_ready ? " · TOTP ready" : " · TOTP not ready"}
+                {quantivoDesk.totp_blocked
+                  ? ` · TOTP blocked until ${quantivoDesk.totp_blocked_until ?? "later"}`
+                  : ""}
+              </Text>
+              <Text style={ui.meta}>{quantivoDesk.detail}</Text>
+              {quantivoDesk.access_until ? (
+                <Text style={ui.meta}>Access until {quantivoDesk.access_until}</Text>
+              ) : null}
+              {quantivoDesk.last_error ? (
+                <Text style={[ui.meta, { color: colors.danger }]}>{quantivoDesk.last_error}</Text>
+              ) : null}
+              <Text style={ui.meta}>
+                {quantivoDesk.gap_repair.running
+                  ? "Gap repair running…"
+                  : quantivoDesk.gap_repair.finished_at
+                    ? `Last gap repair: ${quantivoDesk.gap_repair.detail ?? (quantivoDesk.gap_repair.ok ? "ok" : "failed")}`
+                    : "Gap repair idle"}
+              </Text>
+              <Text style={ui.meta}>Host {quantivoDesk.ops_base_url}</Text>
+            </>
+          ) : (
+            <Text style={ui.meta}>
+              Not linked yet. Set QUANTIVO_OPS_BASE_URL on the mobile API, or save an active PDL HTTP feed URL.
+            </Text>
+          )}
+          <Pressable style={ui.primary} disabled={quantivoBusy} onPress={() => void signInQuantivoDesk()}>
+            <Text style={ui.primaryText}>{quantivoBusy ? "Working…" : "Sign in Quantivo FYERS"}</Text>
+          </Pressable>
+          <Pressable
+            style={[ui.ghost, { marginTop: 8 }]}
+            disabled={quantivoBusy || !quantivoDesk?.session_active || Boolean(quantivoDesk?.gap_repair.running)}
+            onPress={() => void repairQuantivoDesk()}
+          >
+            <Text style={ui.ghostText}>Repair missing 5m bars (Nifty 100)</Text>
+          </Pressable>
+          <Pressable style={[ui.ghost, { marginTop: 8 }]} disabled={quantivoBusy} onPress={() => void refreshQuantivoDesk()}>
+            <Text style={ui.ghostText}>Refresh Quantivo status</Text>
+          </Pressable>
+          {quantivoNote ? (
+            <Text style={[ui.meta, { color: quantivoError ? colors.danger : colors.accent, marginTop: 12 }]}>
+              {quantivoNote}
             </Text>
           ) : null}
         </View>

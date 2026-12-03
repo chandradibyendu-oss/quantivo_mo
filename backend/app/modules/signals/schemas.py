@@ -155,6 +155,8 @@ class SignalListOut(BaseModel):
     registration_required: bool = False
     selected_channel_name: str | None = None
     quote_feed: Literal["fyers", "unconfigured", "unavailable"] = "unconfigured"
+    # From Quantivo PDL live `warning` via feed-pulse (FYERS TOTP / warmer).
+    desk_warning: str | None = None
     signals: list[SignalCard]
 
 

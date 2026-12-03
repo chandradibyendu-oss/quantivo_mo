@@ -335,6 +335,14 @@ def list_signals(
         shown.append(card)
     cards = shown
     as_of = max((signal.published_at for signal in rows), default=None)
+    desk_warn = None
+    if mode == "http_api":
+        from app.modules.feeds.pulse import read_pulse
+
+        pulse = read_pulse()
+        raw = pulse.get("desk_warning") if isinstance(pulse, dict) else None
+        if isinstance(raw, str) and raw.strip():
+            desk_warn = raw.strip()
     return SignalListOut(
         entitled=True,
         scanner_id=scanner.id,
@@ -350,6 +358,7 @@ def list_signals(
         registration_required=registration_required,
         selected_channel_name=selected_name,
         quote_feed=quote_feed,
+        desk_warning=desk_warn,
         signals=cards,
     )
 
@@ -479,6 +488,43 @@ def apply_cap(card: SignalCard) -> SignalCard:
     if kind is None:
         return card
     return card.model_copy(update={"cap": kind, "cap_label": LABELS[kind], "cap_hint": HINTS[kind]})
+
+
+def present_cards(db: Session, user_id: UUID, signals: list[Signal]) -> list[SignalCard]:
+    """The same call row the scanner list uses, for a chosen set of calls."""
+
+    if not signals:
+        return []
+    now = utcnow()
+    clocks = load_clocks(db)
+    profile = get_profile(db, user_id)
+    bundles: dict[UUID, tuple[Scanner, ScannerProvider]] = {}
+    channels: dict[UUID, dict[UUID, SourceChannel]] = {}
+    cards: list[SignalCard] = []
+    for signal in signals:
+        if signal.scanner_id not in bundles:
+            bundles[signal.scanner_id] = _bundle(db, signal.scanner_id)
+        if signal.scanner_id not in channels:
+            channels[signal.scanner_id] = {
+                channel.id: channel for channel in list_scanner_channels(db, signal.scanner_id)
+            }
+        scanner, provider = bundles[signal.scanner_id]
+        cards.append(
+            _card(
+                db,
+                user_id=user_id,
+                signal=signal,
+                scanner=scanner,
+                provider=provider,
+                now=now,
+                clocks=clocks,
+                profile=profile,
+                channel=channels[signal.scanner_id].get(signal.source_channel_id),
+            )
+        )
+    _quote_feed, cards = _with_quotes(cards, actionable_only=False)
+    cards = [align_card(card) for card in cards]
+    return [apply_cap(card) for card in (quote_gate(card) for card in apply_progress(cards, now=now))]
 
 
 def _quoted(card: SignalCard, *, actionable_only: bool) -> bool:

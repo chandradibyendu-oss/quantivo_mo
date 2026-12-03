@@ -72,6 +72,7 @@ def calls_from_payload(payload: object, *, channel: SourceChannel) -> list[Norma
 _HTTP_UNREAD = 0
 _HTTP_UNREAD_NAMES: list[str] = []
 _FAILED: dict = {}
+_DESK_WARNING: str | None = None
 
 
 def http_unread() -> int:
@@ -80,6 +81,32 @@ def http_unread() -> int:
 
 def http_unread_names() -> list[str]:
     return list(_HTTP_UNREAD_NAMES)
+
+
+def desk_warning() -> str | None:
+    """Last PDL live `warning` from a successful HTTP poll (FYERS/warmer health)."""
+    return _DESK_WARNING
+
+
+def _remember_desk_warning(payload: dict) -> None:
+    """Keep the Quantivo desk warning so the phone can show why Today is empty."""
+    global _DESK_WARNING
+    raw = payload.get("warning")
+    if isinstance(raw, str) and raw.strip():
+        _DESK_WARNING = raw.strip()
+        return
+    if payload.get("fyers_totp_blocked"):
+        until = payload.get("fyers_totp_blocked_until") or "later"
+        _DESK_WARNING = (
+            f"FYERS TOTP sign-in blocked until {until} — the PDL warmer cannot refresh 5m bars."
+        )
+        return
+    if payload.get("fyers_session_active") is False:
+        _DESK_WARNING = (
+            "FYERS session inactive — PDL warmer cannot fetch bars. Check Admin → FYERS."
+        )
+        return
+    _DESK_WARNING = None
 
 
 def poll_http_feeds(
@@ -134,6 +161,7 @@ def poll_http_feeds(
             _FAILED[feed.id] = name
             continue
         _FAILED.pop(feed.id, None)
+        _remember_desk_warning(payload)
         tally = {"created": 0, "unchanged": 0, "revised": 0, "skipped": 0}
         for draft in calls_from_payload(payload, channel=channel):
             outcome = ingest(
