@@ -9,6 +9,7 @@ from app.grant_admin import grant_admin_role
 from app.modules.audit.models import AuditEvent
 from app.modules.quotes.credentials import (
     clear_fyers_credentials,
+    clear_fyers_session,
     save_fyers_app,
     save_fyers_session,
 )
@@ -68,6 +69,29 @@ def test_the_env_file_keeps_other_lines_and_drops_a_removed_token(tmp_path):
     assert _SECRET not in cleared
     assert _PIN not in cleared
     assert "FYERS_APP_ID=" not in cleared.replace("# FYERS_APP_ID=", "")
+
+
+def test_disconnect_clears_tokens_and_keeps_the_fyers_app(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text("LOG_LEVEL=INFO\n")
+    save_fyers_app(_APP_ID, _SECRET, _PIN, _REDIRECT, env_file=path, apply=False)
+    save_fyers_session(
+        _ACCESS,
+        _REFRESH,
+        "2026-10-25T06:30:00+05:30",
+        "2026-11-08T10:00:00+05:30",
+        env_file=path,
+        apply=False,
+    )
+    clear_fyers_session(env_file=path, apply=False)
+    text = path.read_text(encoding="utf-8")
+    assert f"FYERS_APP_ID={_APP_ID}" in text
+    assert f"FYERS_APP_SECRET={_SECRET}" in text
+    assert f"FYERS_PIN={_PIN}" in text
+    assert _ACCESS not in text
+    assert _REFRESH not in text
+    assert "FYERS_ACCESS_TOKEN=" not in text.replace("# FYERS_ACCESS_TOKEN=", "")
+    assert "FYERS_REFRESH_TOKEN=" not in text.replace("# FYERS_REFRESH_TOKEN=", "")
 
 
 def test_the_access_token_lasts_until_the_next_morning_and_the_sign_in_lasts_15_days():
@@ -172,6 +196,8 @@ def test_a_trader_cannot_read_or_save_fyers(client):
     assert _SECRET not in saved.text
     started = client.post("/api/v1/admin/fyers/connect", headers=headers)
     assert started.status_code == 403
+    disconnected = client.post("/api/v1/admin/fyers/disconnect", headers=headers)
+    assert disconnected.status_code == 403
 
 
 def test_an_admin_signs_in_once_and_the_secrets_stay_on_the_server(
@@ -273,7 +299,7 @@ def test_an_admin_signs_in_once_and_the_secrets_stay_on_the_server(
 
         callback = client.get(
             "/api/v1/admin/fyers/callback",
-            params={"state": state, "auth_code": "auth-code-from-fyers"},
+            params={"s": "ok", "code": "200", "auth_code": "auth-code-from-fyers"},
         )
         assert callback.status_code == 200, callback.text
         assert "Fyers is connected" in callback.text
@@ -305,6 +331,21 @@ def test_an_admin_signs_in_once_and_the_secrets_stay_on_the_server(
         assert audit[-1].payload == {"connected": True, "refresh_until": "2026-11-08"}
         assert _ACCESS not in str(audit[-1].payload)
         assert _SECRET not in str(audit[-1].payload)
+
+        disconnected = client.post("/api/v1/admin/fyers/disconnect", headers=headers)
+        assert disconnected.status_code == 200, disconnected.text
+        assert disconnected.json()["connected"] is False
+        assert disconnected.json()["app_saved"] is True
+        assert disconnected.json()["app_id"] == _APP_ID
+        after_disconnect = env_file.read_text(encoding="utf-8")
+        assert f"FYERS_APP_SECRET={_SECRET}" in after_disconnect
+        assert f"FYERS_PIN={_PIN}" in after_disconnect
+        assert _ACCESS not in after_disconnect
+        assert _REFRESH not in after_disconnect
+        disconnect_audit = db.scalars(
+            select(AuditEvent).where(AuditEvent.action == "quotes.fyers_disconnected")
+        ).all()
+        assert disconnect_audit[-1].payload == {"connected": False, "app_saved": True}
 
         removed = client.delete("/api/v1/admin/fyers", headers=headers)
         assert removed.status_code == 200, removed.text

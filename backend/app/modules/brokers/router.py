@@ -4,7 +4,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.core.config import get_settings
 from app.core.deps import CorrelationId, Db, Principal, require_permission
@@ -12,6 +12,7 @@ from app.core.errors import AppError
 from app.modules.audit.service import record
 from app.modules.brokers.gateway_margin import account_equity_margin
 from app.modules.brokers.kite import (
+    LoginError,
     app_saved,
     begin_login,
     complete_login,
@@ -24,6 +25,7 @@ from app.modules.brokers.schemas import (
     KiteAccountOut,
     KiteAppIn,
     KiteAppOut,
+    KiteConnectIn,
     KiteConnectOut,
 )
 from app.modules.brokers.service import (
@@ -41,10 +43,10 @@ Writer = Annotated[Principal, Depends(require_permission("admin.feeds.write"))]
 IST = ZoneInfo("Asia/Kolkata")
 
 _CONNECTED = """<!DOCTYPE html>
-<html><body><p>Zerodha is connected. Close this window and return to Account.</p></body></html>
+<html><body><p>Zerodha is signed in. Close this window and return to Broker.</p></body></html>
 """
 _FAILED = """<!DOCTYPE html>
-<html><body><p>Zerodha did not connect. Return to Account and sign in again.</p></body></html>
+<html><body><p>Zerodha did not connect. Return to Broker and sign in again.</p></body></html>
 """
 
 
@@ -87,8 +89,9 @@ def read_zerodha(principal: Connector, db: Db) -> KiteAccountOut:
 
 
 @router.post("/broker/zerodha/connect", response_model=KiteConnectOut)
-def connect_zerodha(principal: Connector) -> KiteConnectOut:
-    return KiteConnectOut(url=begin_login(str(principal.user.id)))
+def connect_zerodha(principal: Connector, body: KiteConnectIn | None = None) -> KiteConnectOut:
+    return_to = "" if body is None else body.return_to
+    return KiteConnectOut(url=begin_login(str(principal.user.id), return_to=return_to))
 
 
 @router.post("/broker/zerodha/disconnect", response_model=KiteAccountOut)
@@ -102,14 +105,14 @@ def disconnect_zerodha_route(
     return _kite_out(zerodha_account(db, principal.user.id, datetime.now(IST)))
 
 
-@router.get("/broker/zerodha/callback", response_class=HTMLResponse)
+@router.get("/broker/zerodha/callback", response_class=HTMLResponse, response_model=None)
 def zerodha_callback(
     db: Db,
     correlation_id: CorrelationId,
     request_token: str = "",
     status: str = "",
     state: str = "",
-) -> HTMLResponse:
+) -> HTMLResponse | RedirectResponse:
     try:
         done = complete_login(state, request_token, status)
         record_zerodha(
@@ -120,9 +123,17 @@ def zerodha_callback(
             session_end=done.session_end,
             correlation_id=correlation_id,
         )
+    except LoginError as exc:
+        return _leave(exc.return_to, _FAILED, exc.status_code)
     except AppError:
         return HTMLResponse(_FAILED, status_code=400)
-    return HTMLResponse(_CONNECTED)
+    return _leave(done.return_to, _CONNECTED, 200)
+
+
+def _leave(target: str, page: str, status_code: int) -> HTMLResponse | RedirectResponse:
+    if target:
+        return RedirectResponse(target, status_code=303)
+    return HTMLResponse(page, status_code=status_code)
 
 
 @router.get("/admin/zerodha", response_model=KiteAppOut)
@@ -130,7 +141,7 @@ def read_kite_app(principal: Reader) -> KiteAppOut:
     del principal
     saved = app_saved()
     detail = (
-        "The Kite app is saved. A trader signs in on Zerodha from Account. "
+        "The Kite app is saved. A trader signs in on Zerodha from Broker. "
         "The session lasts until 6:00 AM IST and is not refreshed."
         if saved
         else "Save the Kite Connect api key and api secret. Register the callback URL on that app."

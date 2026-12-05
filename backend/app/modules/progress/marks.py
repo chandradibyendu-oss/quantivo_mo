@@ -155,18 +155,41 @@ def _quoted_level(card: SignalCard) -> str | None:
         return None
 
 
+_SPENT: dict[str, str] = {}
+
+
+def clear_spent() -> None:
+    _SPENT.clear()
+
+
+def _level(card: SignalCard) -> str | None:
+    """The spent level from this price, or from the last price when this read failed."""
+
+    key = str(card.id)
+    if card.guide in CLOSED_MARKS:
+        return card.guide if card.guide in _LEVEL_HINT else _SPENT.get(key)
+    current = _quoted_level(card)
+    if current is not None:
+        _SPENT[key] = current
+        return current
+    if card.quote_state == "ready":
+        _SPENT.pop(key, None)
+        return None
+    return _SPENT.get(key)
+
+
 def quote_spent(card: SignalCard) -> bool:
     """True when the last price has already traded through the stop or a target."""
 
-    return _quoted_level(card) is not None
+    return _level(card) is not None
 
 
 def quote_gate(card: SignalCard) -> SignalCard:
     """Show Stop, a trail, or Final from the last price until the bars name the minute."""
 
-    if _expires_at_cash_close(card):
+    if _expires_at_cash_close(card) or card.guide in CLOSED_MARKS:
         return card
-    level = _quoted_level(card)
+    level = _level(card)
     if level is None:
         return card
     hint = _LEVEL_HINT[level]

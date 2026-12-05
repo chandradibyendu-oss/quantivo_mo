@@ -453,7 +453,6 @@ export default function SignalListScreen() {
           <View>
             {!scanner ? <Text style={ui.meta}>Loading the catalogue</Text> : null}
             {feedNotice(feed?.feed_mode) ? <Text style={ui.meta}>{feedNotice(feed?.feed_mode)}</Text> : null}
-            {feed?.desk_warning ? <Text style={ui.error}>{feed.desk_warning}</Text> : null}
             {error ? <Text style={ui.error}>{error}</Text> : null}
             {needsActivation ? (
               <View style={ui.card}>

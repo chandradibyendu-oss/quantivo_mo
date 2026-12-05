@@ -123,3 +123,16 @@ def test_zerodha_and_calls_stay_quiet_until_that_adapter_drops():
     )
     assert desk.light == "amber"
     assert "TOTP sign-in blocked" in (desk.banner or "")
+    coverage = call_link(
+        http_feeds=1,
+        telegram_feeds=0,
+        telegram_ready=True,
+        pulse_age=10,
+        http_unread=0,
+        desk_warning=(
+            "Live 5m bars ready for 1/102 names — background warmer running. "
+            "Signals appear as bars load."
+        ),
+    )
+    assert coverage.banner is None
+    assert coverage.light == "green"

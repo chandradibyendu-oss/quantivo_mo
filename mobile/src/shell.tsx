@@ -1,13 +1,11 @@
 import { router, usePathname } from "expo-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { api } from "@/api";
 import { useAuth } from "@/auth";
 import { useLinks } from "@/links";
 import { SoundMark, toggleMuted, unlockSound, useSound } from "@/sound";
-import type { MeOut } from "@/types";
 import { colors, ui } from "@/ui";
 
 type Item = {
@@ -16,12 +14,16 @@ type Item = {
   current: (path: string) => boolean;
 };
 
-const places: Item[] = [
+const tabs: Item[] = [
   { href: "/signals", label: "Home", current: (path) => path === "/signals" },
+  { href: "/watchlist", label: "Watchlist", current: (path) => path.startsWith("/watchlist") },
   { href: "/scanners", label: "Scanners", current: (path) => path.startsWith("/scanners") },
   { href: "/orders", label: "Orders", current: (path) => path.startsWith("/orders") },
-  { href: "/account", label: "Account", current: (path) => path.startsWith("/account") },
-  { href: "/settings", label: "Settings", current: (path) => path.startsWith("/settings") },
+  {
+    href: "/account",
+    label: "Account",
+    current: (path) => path.startsWith("/account") || path.startsWith("/settings") || path.startsWith("/admin"),
+  },
 ];
 
 export function AppShell({
@@ -35,12 +37,12 @@ export function AppShell({
   children: ReactNode;
   onBack?: () => void;
 }) {
-  const { userId, signOut } = useAuth();
+  const { userId } = useAuth();
   const path = usePathname();
+  const insets = useSafeAreaInsets();
   const sound = useSound();
   const links = useLinks(Boolean(userId));
-  const [open, setOpen] = useState(false);
-  const [admin, setAdmin] = useState(false);
+  const showTabs = Boolean(userId) && !path.startsWith("/signals/");
 
   useEffect(() => {
     if (typeof document === "undefined") {
@@ -51,61 +53,28 @@ export function AppShell({
     return () => document.removeEventListener("pointerdown", unlock);
   }, []);
 
-  useEffect(() => {
-    if (!userId) {
-      return;
-    }
-    let cancelled = false;
-    api<MeOut>("/api/v1/me")
-      .then((me) => {
-        if (!cancelled) {
-          setAdmin(me.roles.includes("admin"));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setAdmin(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
-
-  const items = admin
-    ? [...places, { href: "/admin", label: "Admin", current: (value: string) => value.startsWith("/admin") }]
-    : places;
-
   function go(href: string) {
-    setOpen(false);
     if (path !== href) {
       router.replace(href);
     }
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }} edges={["top", "left", "right"]}>
-      <View style={ui.bar}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={onBack && !open ? "Back" : open ? "Close navigation" : "Open navigation"}
-          accessibilityState={onBack && !open ? undefined : { expanded: open }}
-          style={ui.menuButton}
-          onPress={() => {
-            links.close();
-            if (onBack && !open) {
-              onBack();
-              return;
-            }
-            setOpen((current) => !current);
-          }}
-        >
-          {onBack && !open ? <BackMark /> : <MenuMark />}
-        </Pressable>
+    <SafeAreaView
+      style={{ flex: 1, backgroundColor: colors.paper }}
+      edges={showTabs ? ["top", "left", "right"] : ["top", "left", "right", "bottom"]}
+    >
+      <View style={heading ? { backgroundColor: colors.paper, borderBottomWidth: 1, borderBottomColor: colors.line } : undefined}>
+      <View style={[ui.bar, heading ? { borderBottomWidth: 0 } : null]}>
+        {onBack ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={ui.menuButton} onPress={onBack}>
+            <BackMark />
+          </Pressable>
+        ) : null}
         {heading ? (
-          <View style={ui.barHeading}>{heading}</View>
+          <View style={{ flex: 1 }} />
         ) : (
-          <Text style={ui.barTitle} numberOfLines={1}>
+          <Text style={[ui.barTitle, onBack ? null : { paddingLeft: 8 }]} numberOfLines={1}>
             {title}
           </Text>
         )}
@@ -145,7 +114,9 @@ export function AppShell({
           </Pressable>
         ) : null}
       </View>
-      {!open && links.shown && links.banners.length > 0 ? (
+      {heading ? <View style={{ paddingLeft: 16, paddingRight: 8, paddingBottom: 4 }}>{heading}</View> : null}
+      </View>
+      {links.shown && links.banners.length > 0 ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={links.banners.join(" ")}
@@ -162,7 +133,7 @@ export function AppShell({
           ))}
         </Pressable>
       ) : null}
-      {!open && links.open ? (
+      {links.open ? (
         <View style={ui.liveSheet}>
           {links.links.map((line) => (
             <View key={line.code} style={ui.liveRow}>
@@ -174,48 +145,30 @@ export function AppShell({
           ))}
         </View>
       ) : null}
-      {open ? (
-        <View style={ui.menuList}>
-          {items.map((item) => {
+      <View style={{ flex: 1 }}>{children}</View>
+      {showTabs ? (
+        <View
+          accessibilityRole="tablist"
+          style={[ui.tabBar, { paddingBottom: Math.max(insets.bottom, 6) }]}
+        >
+          {tabs.map((item) => {
             const current = item.current(path);
             return (
               <Pressable
                 key={item.href}
-                accessibilityRole="button"
+                accessibilityRole="tab"
                 accessibilityState={{ selected: current }}
-                style={[ui.menuItem, current ? ui.menuItemOn : null]}
+                style={ui.tabBarItem}
                 onPress={() => go(item.href)}
               >
-                <Text style={ui.menuItemText}>{item.label}</Text>
+                <TabMark href={item.href} color={current ? colors.accent : colors.secondary} />
+                <Text style={current ? ui.tabBarTextOn : ui.tabBarText}>{item.label}</Text>
               </Pressable>
             );
           })}
-          <Pressable
-            accessibilityRole="button"
-            style={[ui.menuItem, ui.menuSignOut]}
-            onPress={async () => {
-              setOpen(false);
-              await signOut();
-              router.replace("/");
-            }}
-          >
-            <Text style={[ui.menuItemText, { color: colors.sell }]}>Sign out</Text>
-          </Pressable>
         </View>
-      ) : (
-        <View style={{ flex: 1 }}>{children}</View>
-      )}
+      ) : null}
     </SafeAreaView>
-  );
-}
-
-function MenuMark() {
-  return (
-    <View style={{ width: 24, height: 24, justifyContent: "center", gap: 5 }}>
-      <View style={stroke} />
-      <View style={stroke} />
-      <View style={stroke} />
-    </View>
   );
 }
 
@@ -243,3 +196,171 @@ const stroke = {
   borderRadius: 1,
   backgroundColor: colors.ink,
 };
+
+const markBox = { width: 22, height: 22 };
+
+function TabMark({ href, color }: { href: string; color: string }) {
+  if (href === "/watchlist") {
+    return <WatchMark color={color} />;
+  }
+  if (href === "/scanners") {
+    return <ScanMark color={color} />;
+  }
+  if (href === "/orders") {
+    return <OrdersMark color={color} />;
+  }
+  if (href === "/account") {
+    return <AccountMark color={color} />;
+  }
+  return <HomeMark color={color} />;
+}
+
+function HomeMark({ color }: { color: string }) {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no" style={markBox}>
+      <View
+        style={{
+          position: "absolute",
+          top: 1,
+          left: 3,
+          width: 16,
+          height: 16,
+          borderLeftWidth: 2,
+          borderTopWidth: 2,
+          borderColor: color,
+          borderTopLeftRadius: 2,
+          transform: [{ rotate: "45deg" }],
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          left: 5,
+          bottom: 1,
+          width: 12,
+          height: 9,
+          borderLeftWidth: 2,
+          borderRightWidth: 2,
+          borderBottomWidth: 2,
+          borderColor: color,
+          backgroundColor: colors.card,
+        }}
+      />
+    </View>
+  );
+}
+
+function ScanMark({ color }: { color: string }) {
+  const arc = {
+    position: "absolute" as const,
+    borderTopWidth: 2,
+    borderRightWidth: 2,
+    borderBottomWidth: 2,
+    borderColor: color,
+  };
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no" style={markBox}>
+      <View
+        style={{
+          position: "absolute",
+          left: 2,
+          top: 9,
+          width: 4,
+          height: 4,
+          borderRadius: 2,
+          backgroundColor: color,
+        }}
+      />
+      <View style={{ ...arc, left: 6, top: 6, width: 7, height: 10, borderTopRightRadius: 7, borderBottomRightRadius: 7 }} />
+      <View style={{ ...arc, left: 10, top: 3, width: 9, height: 16, borderTopRightRadius: 9, borderBottomRightRadius: 9 }} />
+    </View>
+  );
+}
+
+function WatchMark({ color }: { color: string }) {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no" style={markBox}>
+      <View
+        style={{
+          position: "absolute",
+          top: 1,
+          left: 7,
+          width: 8,
+          height: 8,
+          borderRadius: 4,
+          borderWidth: 2,
+          borderColor: color,
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          top: 8,
+          left: 10,
+          width: 2,
+          height: 12,
+          backgroundColor: color,
+        }}
+      />
+    </View>
+  );
+}
+
+function OrdersMark({ color }: { color: string }) {
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+      style={[markBox, { alignItems: "center", justifyContent: "center" }]}
+    >
+      <View
+        style={{
+          width: 14,
+          height: 17,
+          borderWidth: 2,
+          borderColor: color,
+          borderRadius: 2,
+          paddingTop: 3,
+          paddingHorizontal: 2,
+          gap: 2,
+        }}
+      >
+        <View style={{ height: 2, borderRadius: 1, backgroundColor: color }} />
+        <View style={{ height: 2, borderRadius: 1, backgroundColor: color }} />
+        <View style={{ height: 2, width: 6, borderRadius: 1, backgroundColor: color }} />
+      </View>
+    </View>
+  );
+}
+
+function AccountMark({ color }: { color: string }) {
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+      style={[markBox, { alignItems: "center", justifyContent: "flex-end" }]}
+    >
+      <View
+        style={{
+          width: 8,
+          height: 8,
+          borderRadius: 4,
+          borderWidth: 2,
+          borderColor: color,
+          marginBottom: 2,
+        }}
+      />
+      <View
+        style={{
+          width: 16,
+          height: 7,
+          borderTopLeftRadius: 8,
+          borderTopRightRadius: 8,
+          borderWidth: 2,
+          borderBottomWidth: 0,
+          borderColor: color,
+        }}
+      />
+    </View>
+  );
+}

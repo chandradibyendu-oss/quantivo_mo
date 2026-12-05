@@ -1,0 +1,19 @@
+[Unit]
+Description=Quantivo mobile API (Wave 2)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=quantivo-mobile
+Group=quantivo-mobile
+WorkingDirectory=/opt/quantivo-mobile/backend
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/opt/quantivo-mobile/backend/.env
+ExecStart=/opt/quantivo-mobile/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080 --workers 1
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

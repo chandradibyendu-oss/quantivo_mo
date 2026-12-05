@@ -1,5 +1,8 @@
+import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
+import * as SecureStore from "expo-secure-store";
+import * as Speech from "expo-speech";
 import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 
 import { colors } from "@/ui";
 
@@ -15,6 +18,7 @@ export type DeviceVoice = {
   name: string;
   lang: string;
   preferred: boolean;
+  id?: string;
 };
 
 export type SpokenCall = {
@@ -26,13 +30,15 @@ export type SpokenCall = {
 const listeners = new Set<() => void>();
 const primed = new Map<string, Set<string>>();
 let audio: AudioContext | null = null;
+let tone: AudioPlayer | null = null;
+let deviceVoices: DeviceVoice[] = [];
+let memory: SoundPrefs = { muted: false, scanners: [], voice: "" };
 
-export function readSound(): SoundPrefs {
+function parsePrefs(raw: string | null): SoundPrefs | null {
+  if (!raw) {
+    return null;
+  }
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) {
-      return { muted: false, scanners: [], voice: "" };
-    }
     const parsed = JSON.parse(raw) as Partial<SoundPrefs>;
     return {
       muted: Boolean(parsed.muted),
@@ -40,19 +46,58 @@ export function readSound(): SoundPrefs {
       voice: typeof parsed.voice === "string" ? parsed.voice : "",
     };
   } catch {
-    return { muted: false, scanners: [], voice: "" };
+    return null;
   }
 }
 
-function writeSound(prefs: SoundPrefs) {
+export function readSound(): SoundPrefs {
+  if (Platform.OS !== "web") {
+    return memory;
+  }
   try {
-    localStorage.setItem(KEY, JSON.stringify(prefs));
+    const stored = parsePrefs(localStorage.getItem(KEY));
+    if (stored) {
+      memory = stored;
+      return stored;
+    }
   } catch {
-    // A native build has no browser storage. The choice lasts for this session only.
+    // The browser blocked storage. The choice lasts for this page.
+  }
+  return memory;
+}
+
+function writeSound(prefs: SoundPrefs) {
+  memory = prefs;
+  if (Platform.OS === "web") {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(prefs));
+    } catch {
+      // The browser blocked storage. The choice lasts for this page.
+    }
+  } else {
+    void SecureStore.setItemAsync(KEY, JSON.stringify(prefs)).catch(() => undefined);
   }
   for (const listener of listeners) {
     listener();
   }
+}
+
+export function loadStoredSound(): void {
+  if (Platform.OS === "web") {
+    return;
+  }
+  void SecureStore.getItemAsync(KEY)
+    .then((raw) => {
+      const stored = parsePrefs(raw);
+      if (!stored) {
+        return;
+      }
+      memory = stored;
+      for (const listener of listeners) {
+        listener();
+      }
+    })
+    .catch(() => undefined);
 }
 
 export function subscribeSound(listener: () => void): () => void {
@@ -75,7 +120,15 @@ export function toggleMuted(): void {
   const current = readSound();
   const muted = !current.muted;
   writeSound({ ...current, muted });
-  if (muted && typeof window !== "undefined" && window.speechSynthesis) {
+  if (!muted) {
+    return;
+  }
+  if (Platform.OS !== "web") {
+    void Speech.stop();
+    tone?.pause();
+    return;
+  }
+  if (typeof window !== "undefined" && window.speechSynthesis) {
     window.speechSynthesis.cancel();
   }
 }
@@ -92,20 +145,63 @@ export function setVoice(name: string): void {
   writeSound({ ...readSound(), voice: name });
 }
 
+function rememberVoices(list: DeviceVoice[]) {
+  deviceVoices = list;
+}
+
+export function loadDeviceVoices(): void {
+  if (Platform.OS === "web") {
+    return;
+  }
+  void Speech.getAvailableVoicesAsync()
+    .then((list) => {
+      rememberVoices(
+        list.map((voice) => ({
+          name: voice.name,
+          lang: voice.language,
+          preferred: voice.quality === "Enhanced",
+          id: voice.identifier,
+        })),
+      );
+    })
+    .catch(() => undefined);
+}
+
 export function useDeviceVoices(): DeviceVoice[] {
-  const [voices, setVoices] = useState<DeviceVoice[]>([]);
+  const [voices, setVoices] = useState<DeviceVoice[]>(deviceVoices);
   useEffect(() => {
+    if (Platform.OS !== "web") {
+      let live = true;
+      void Speech.getAvailableVoicesAsync()
+        .then((list) => {
+          if (!live) {
+            return;
+          }
+          const next = list.map((voice) => ({
+            name: voice.name,
+            lang: voice.language,
+            preferred: voice.quality === "Enhanced",
+            id: voice.identifier,
+          }));
+          rememberVoices(next);
+          setVoices(next);
+        })
+        .catch(() => undefined);
+      return () => {
+        live = false;
+      };
+    }
     if (typeof window === "undefined" || !window.speechSynthesis) {
       return;
     }
     const load = () => {
-      setVoices(
-        window.speechSynthesis.getVoices().map((voice) => ({
-          name: voice.name,
-          lang: voice.lang,
-          preferred: voice.default,
-        })),
-      );
+      const next = window.speechSynthesis.getVoices().map((voice) => ({
+        name: voice.name,
+        lang: voice.lang,
+        preferred: voice.default,
+      }));
+      rememberVoices(next);
+      setVoices(next);
     };
     load();
     window.speechSynthesis.addEventListener("voiceschanged", load);
@@ -118,8 +214,18 @@ export function activeVoiceName(voices: DeviceVoice[], saved: string): string {
   if (saved && voices.some((voice) => voice.name === saved)) {
     return saved;
   }
-  const indian = voices.find((voice) => voice.lang.toLowerCase().replace(/_/g, "-").startsWith("en-in"));
-  return indian?.name ?? voices.find((voice) => voice.preferred)?.name ?? voices[0]?.name ?? "";
+  const norm = (lang: string) => lang.toLowerCase().replace(/_/g, "-");
+  const indian = voices.find((voice) => norm(voice.lang).startsWith("en-in"));
+  if (indian) {
+    return indian.name;
+  }
+  const english = voices.find((voice) => norm(voice.lang).startsWith("en"));
+  if (english) {
+    return english.name;
+  }
+  // Do not fall back to the device default when it is German/Hindi/etc. — prefer first English-capable
+  // name already handled; otherwise keep a stable first voice so Settings can override.
+  return voices[0]?.name ?? "";
 }
 
 export function previewSound(): void {
@@ -141,19 +247,24 @@ export function unlockSound(): void {
   void audio.resume();
 }
 
-/** Remember the actionable ids. Speak only calls that arrive after the first list. */
+/** Remember every actionable id seen. Speak only an id that was not on an earlier list. */
 export function hearCalls(scannerId: string, scannerName: string, calls: SpokenCall[]): void {
-  const ids = new Set(calls.map((call) => call.id));
   const prior = primed.get(scannerId);
-  primed.set(scannerId, ids);
   if (!prior) {
+    primed.set(
+      scannerId,
+      new Set(calls.map((call) => call.id)),
+    );
     return;
+  }
+  const fresh = calls.filter((call) => !prior.has(call.id));
+  for (const call of calls) {
+    prior.add(call.id);
   }
   const prefs = readSound();
   if (prefs.muted || prefs.scanners.includes(scannerId)) {
     return;
   }
-  const fresh = calls.filter((call) => !prior.has(call.id));
   if (fresh.length === 0) {
     return;
   }
@@ -165,11 +276,19 @@ export function hearCalls(scannerId: string, scannerName: string, calls: SpokenC
 }
 
 function announce(line: string) {
-  if (typeof window === "undefined") {
+  playTone();
+  if (Platform.OS !== "web") {
+    const chosen = deviceVoices.find((voice) => voice.name === activeVoiceName(deviceVoices, readSound().voice));
+    void Speech.stop().then(() => {
+      Speech.speak(line, {
+        language: chosen?.lang || "en-IN",
+        voice: chosen?.id,
+        rate: 1,
+      });
+    });
     return;
   }
-  chime();
-  if (!window.speechSynthesis) {
+  if (typeof window === "undefined" || !window.speechSynthesis) {
     return;
   }
   const uttered = new SpeechSynthesisUtterance(line);
@@ -182,6 +301,22 @@ function announce(line: string) {
   }
   uttered.rate = 1;
   window.speechSynthesis.speak(uttered);
+}
+
+function playTone() {
+  if (Platform.OS === "web") {
+    chime();
+    return;
+  }
+  try {
+    if (!tone) {
+      void setAudioModeAsync({ playsInSilentMode: true, interruptionMode: "mixWithOthers" }).catch(() => undefined);
+      tone = createAudioPlayer(require("../assets/chime.wav"));
+    }
+    void tone.seekTo(0).then(() => tone?.play());
+  } catch {
+    // The spoken line still plays when the tone file cannot be opened.
+  }
 }
 
 function readSoundVoices(): DeviceVoice[] {

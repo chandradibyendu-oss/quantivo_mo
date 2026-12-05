@@ -152,6 +152,21 @@ def clear_fyers_access(*, env_file: Path | None = None, apply: bool = True) -> N
     )
 
 
+def clear_fyers_session(*, env_file: Path | None = None, apply: bool = True) -> None:
+    """Drop access + refresh tokens. Keep the saved Fyers app (id, secret, PIN, TOTP)."""
+    path = ENV_PATH if env_file is None else env_file
+    _commit(
+        path,
+        {
+            "FYERS_ACCESS_TOKEN": None,
+            "FYERS_REFRESH_TOKEN": None,
+            "FYERS_ACCESS_UNTIL": None,
+            "FYERS_REFRESH_UNTIL": None,
+        },
+        apply=apply,
+    )
+
+
 def clear_fyers_credentials(*, env_file: Path | None = None, apply: bool = True) -> None:
     path = ENV_PATH if env_file is None else env_file
     _commit(path, {key: None for key in _KEYS}, apply=apply)

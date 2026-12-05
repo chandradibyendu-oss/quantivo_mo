@@ -1,10 +1,12 @@
 import { router, useFocusEffect } from "expo-router";
+import * as ExpoLinking from "expo-linking";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { API_URL, api, ApiRequestError } from "@/api";
 import { useAuth } from "@/auth";
 import { backToAccount } from "@/back";
+import { FyersAuthSheet } from "@/fyersAuth";
 import { AppShell } from "@/shell";
 import type {
   ChannelLookupOut,
@@ -98,6 +100,8 @@ export default function AdminScreen() {
   const [fyersError, setFyersError] = useState(false);
   const [fyersSaving, setFyersSaving] = useState(false);
   const [fyersRemove, setFyersRemove] = useState(false);
+  const [fyersAuthUrl, setFyersAuthUrl] = useState<string | null>(null);
+  const [fyersReturnTo, setFyersReturnTo] = useState("");
   const [kite, setKite] = useState<KiteAppOut | null>(null);
   const [kiteKey, setKiteKey] = useState("");
   const [kiteSecret, setKiteSecret] = useState("");
@@ -163,7 +167,7 @@ export default function AdminScreen() {
       .then((desk) => {
         setQuantivoDesk(desk);
         setQuantivoError(false);
-        setQuantivoNote(null);
+        // Keep any in-flight Sign in / Repair result note — a late status poll used to wipe it.
       })
       .catch((caught: unknown) => {
         setQuantivoDesk(null);
@@ -469,8 +473,12 @@ export default function AdminScreen() {
     try {
       const desk = await api<QuantivoDeskOut>("/api/v1/admin/quantivo-desk");
       setQuantivoDesk(desk);
-      setQuantivoError(false);
-      setQuantivoNote(null);
+      setQuantivoError(!desk.session_active);
+      setQuantivoNote(
+        desk.session_active
+          ? `Status refreshed — session active${desk.access_until ? ` until ${desk.access_until}` : ""}.`
+          : desk.last_error || desk.detail || "Status refreshed — session inactive.",
+      );
     } catch (caught) {
       setQuantivoError(true);
       setQuantivoNote(
@@ -487,12 +495,18 @@ export default function AdminScreen() {
     try {
       const desk = await api<QuantivoDeskOut>("/api/v1/admin/quantivo-desk/sign-in", { method: "POST" });
       setQuantivoDesk(desk);
-      setQuantivoError(false);
-      setQuantivoNote(
-        desk.session_active
-          ? "Quantivo FYERS session is active."
-          : desk.last_error || desk.detail || "Sign-in finished, but the session is still inactive.",
-      );
+      if (desk.session_active) {
+        setQuantivoError(false);
+        const until = desk.access_until ? ` until ${desk.access_until}` : "";
+        setQuantivoNote(`Signed in — Quantivo FYERS session is active${until}.`);
+      } else {
+        setQuantivoError(true);
+        setQuantivoNote(
+          desk.last_error ||
+            desk.detail ||
+            "Sign-in finished, but the Quantivo FYERS session is still inactive.",
+        );
+      }
     } catch (caught) {
       setQuantivoError(true);
       setQuantivoNote(caught instanceof ApiRequestError ? caught.message : "Quantivo sign-in failed.");
@@ -525,14 +539,68 @@ export default function AdminScreen() {
     setFyersSaving(true);
     setFyersNote(null);
     setFyersRemove(false);
+    const returnTo =
+      Platform.OS === "web" && typeof window !== "undefined"
+        ? `${window.location.origin}/admin`
+        : ExpoLinking.createURL("/admin");
     try {
-      const started = await api<FyersConnectOut>("/api/v1/admin/fyers/connect", { method: "POST" });
-      await Linking.openURL(started.url);
+      const started = await api<FyersConnectOut>("/api/v1/admin/fyers/connect", {
+        method: "POST",
+        body: JSON.stringify({ return_to: returnTo }),
+      });
+      if (Platform.OS === "web") {
+        window.location.assign(started.url);
+        return;
+      }
+      setFyersReturnTo(returnTo);
+      setFyersAuthUrl(started.url);
       setFyersError(false);
-      setFyersNote("Fyers is open. Sign in there. The access token lasts until 6:30 AM IST.");
+      setFyersNote("Complete Fyers sign-in in the sheet. It stays inside Quantivo.");
     } catch (caught) {
       setFyersError(true);
       setFyersNote(caught instanceof ApiRequestError ? caught.message : "Fyers could not be opened.");
+    } finally {
+      setFyersSaving(false);
+    }
+  }
+
+  async function finishFyersAuth() {
+    setFyersAuthUrl(null);
+    setFyersSaving(true);
+    try {
+      applyFyers(await api<FyersConfigOut>("/api/v1/admin/fyers"));
+      setFyersError(false);
+      setFyersNote("Fyers is connected. The access token lasts until 6:30 AM IST.");
+    } catch (caught) {
+      setFyersError(true);
+      setFyersNote(caught instanceof ApiRequestError ? caught.message : "Fyers sign-in finished, but status could not be refreshed.");
+    } finally {
+      setFyersSaving(false);
+    }
+  }
+
+  function closeFyersAuth() {
+    setFyersAuthUrl(null);
+    setFyersError(false);
+    setFyersNote("Fyers sign-in was closed before it finished. Tap Sign in again if needed.");
+  }
+
+  async function disconnectFyers() {
+    setFyersSaving(true);
+    setFyersNote(null);
+    setFyersRemove(false);
+    const hadTotp = Boolean(fyers?.totp_saved);
+    try {
+      applyFyers(await api<FyersConfigOut>("/api/v1/admin/fyers/disconnect", { method: "POST" }));
+      setFyersError(false);
+      setFyersNote(
+        hadTotp
+          ? "Disconnected. App stays saved — tap Sign in on Fyers now to test login. TOTP may reconnect on the next quote."
+          : "Disconnected. The Fyers app stays saved — tap Sign in on Fyers to connect again.",
+      );
+    } catch (caught) {
+      setFyersError(true);
+      setFyersNote(caught instanceof ApiRequestError ? caught.message : "Fyers could not be disconnected.");
     } finally {
       setFyersSaving(false);
     }
@@ -645,6 +713,12 @@ export default function AdminScreen() {
 
   return (
     <AppShell title="Admin" onBack={backToAccount}>
+      <FyersAuthSheet
+        url={fyersAuthUrl}
+        returnTo={fyersReturnTo}
+        onClose={closeFyersAuth}
+        onDone={() => void finishFyersAuth()}
+      />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 28 }}>
         <Text style={ui.lead}>
           A provider can have more than one scanner. Each scanner has its own channels. One Telegram login is shared by every Telegram channel.
@@ -714,7 +788,15 @@ export default function AdminScreen() {
           </Text>
           {quantivoDesk ? (
             <>
-              <Text style={ui.meta}>
+              <Text
+                style={[
+                  ui.error,
+                  {
+                    color: quantivoDesk.session_active ? colors.buy : colors.danger,
+                    marginBottom: 6,
+                  },
+                ]}
+              >
                 {quantivoDesk.session_active ? "Session active" : "Session inactive"}
                 {quantivoDesk.totp_ready ? " · TOTP ready" : " · TOTP not ready"}
                 {quantivoDesk.totp_blocked
@@ -742,6 +824,20 @@ export default function AdminScreen() {
               Not linked yet. Set QUANTIVO_OPS_BASE_URL on the mobile API, or save an active PDL HTTP feed URL.
             </Text>
           )}
+          {quantivoNote ? (
+            <Text
+              style={[
+                ui.error,
+                {
+                  color: quantivoError ? colors.danger : colors.buy,
+                  marginTop: 10,
+                  marginBottom: 4,
+                },
+              ]}
+            >
+              {quantivoNote}
+            </Text>
+          ) : null}
           <Pressable style={ui.primary} disabled={quantivoBusy} onPress={() => void signInQuantivoDesk()}>
             <Text style={ui.primaryText}>{quantivoBusy ? "Working…" : "Sign in Quantivo FYERS"}</Text>
           </Pressable>
@@ -755,11 +851,6 @@ export default function AdminScreen() {
           <Pressable style={[ui.ghost, { marginTop: 8 }]} disabled={quantivoBusy} onPress={() => void refreshQuantivoDesk()}>
             <Text style={ui.ghostText}>Refresh Quantivo status</Text>
           </Pressable>
-          {quantivoNote ? (
-            <Text style={[ui.meta, { color: quantivoError ? colors.danger : colors.accent, marginTop: 12 }]}>
-              {quantivoNote}
-            </Text>
-          ) : null}
         </View>
         <View style={ui.card}>
           <Text style={ui.rowTitle}>Fyers quotes</Text>
@@ -896,7 +987,12 @@ export default function AdminScreen() {
                   <Text style={ui.ghostText}>Update the Fyers app</Text>
                 </Pressable>
               )}
-              {fyers?.app_saved && !fyers.totp_saved && !fyers.connected ? (
+              {fyers?.app_saved && fyers.connected ? (
+                <Pressable style={ui.ghost} disabled={fyersSaving} onPress={() => void disconnectFyers()}>
+                  <Text style={ui.ghostText}>Disconnect Fyers</Text>
+                </Pressable>
+              ) : null}
+              {fyers?.app_saved && !fyers.connected ? (
                 <Pressable style={ui.primary} disabled={fyersSaving} onPress={() => void signInFyers()}>
                   <Text style={ui.primaryText}>{fyersSaving ? "Opening…" : "Sign in on Fyers"}</Text>
                 </Pressable>

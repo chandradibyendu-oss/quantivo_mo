@@ -14,6 +14,7 @@ import {
   useDeviceVoices,
   useSound,
 } from "@/sound";
+import { backToAccount } from "@/back";
 import { AppShell } from "@/shell";
 import type { ScannerOut } from "@/types";
 import { colors, ui } from "@/ui";
@@ -62,9 +63,20 @@ export default function SettingsScreen() {
     }, [load, ready, userId]),
   );
 
+  const ordered = [...voices].sort((a, b) => voiceRank(a.lang) - voiceRank(b.lang) || a.name.localeCompare(b.name));
+
   return (
-    <AppShell title="Settings">
-      <ScrollView contentContainerStyle={ui.screen}>
+    <AppShell title="Settings" onBack={backToAccount}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{
+          paddingHorizontal: 20,
+          paddingTop: 16,
+          paddingBottom: 48,
+          backgroundColor: colors.paper,
+        }}
+        keyboardShouldPersistTaps="handled"
+      >
         {!ready || !userId ? (
           <ActivityIndicator style={{ marginTop: 24 }} />
         ) : (
@@ -108,7 +120,8 @@ export default function SettingsScreen() {
               : null}
             <Text style={[ui.section, { marginTop: 22 }]}>Voice</Text>
             <Text style={ui.meta}>
-              {speaking ? `This phone speaks with ${speaking}.` : "This browser has no speaking voice. The tone still plays."} Play sample says one line.
+              {speaking ? `This phone speaks with ${speaking}.` : "This phone has no speaking voice. The tone still plays."}{" "}
+              Prefer an English (en) voice. Play sample says one line. Scroll for more voices.
             </Text>
             <Pressable
               accessibilityRole="button"
@@ -117,11 +130,11 @@ export default function SettingsScreen() {
             >
               <Text style={ui.primaryText}>Play sample</Text>
             </Pressable>
-            {voices.map((voice) => {
+            {ordered.map((voice) => {
               const selected = voice.name === speaking;
               return (
                 <Pressable
-                  key={voice.name}
+                  key={`${voice.id ?? voice.name}-${voice.lang}`}
                   accessibilityRole="radio"
                   accessibilityState={{ selected }}
                   onPress={() => {
@@ -147,4 +160,15 @@ export default function SettingsScreen() {
       </ScrollView>
     </AppShell>
   );
+}
+
+function voiceRank(lang: string): number {
+  const key = lang.toLowerCase().replace(/_/g, "-");
+  if (key.startsWith("en-in")) {
+    return 0;
+  }
+  if (key.startsWith("en")) {
+    return 1;
+  }
+  return 2;
 }

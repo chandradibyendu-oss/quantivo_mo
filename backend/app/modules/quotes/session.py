@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 from secrets import token_urlsafe
 from zoneinfo import ZoneInfo
 
@@ -43,10 +44,11 @@ VERIFY_OTP_URL = "https://api-t2.fyers.in/vagator/v2/verify_otp"
 VERIFY_PIN_URL = "https://api-t2.fyers.in/vagator/v2/verify_pin_v2"
 APP_TOKEN_URL = "https://api-t1.fyers.in/api/v3/token"
 _REFRESH_DAYS = 15
-_STATE_TTL = timedelta(minutes=10)
+_STATE_TTL = timedelta(minutes=30)
 _REFRESH_COOLDOWN = timedelta(seconds=60)
 _TOTP_COOLDOWN = timedelta(minutes=15)
-_PENDING: dict[str, tuple[datetime, str]] = {}
+_PENDING_PATH = Path(__file__).resolve().parents[3] / "data" / "fyers_pending.json"
+_PENDING: dict[str, tuple[datetime, str, str]] = {}
 _LOCK = threading.Lock()
 _failed_at: datetime | None = None
 _totp_failed_at: datetime | None = None
@@ -95,15 +97,18 @@ def fyers_status(now: datetime | None = None) -> FyersStatus:
     )
 
 
-def begin_login(user_id: str, now: datetime | None = None) -> str:
+def begin_login(user_id: str, now: datetime | None = None, *, return_to: str = "") -> str:
     settings = get_settings()
     if not _app_saved(settings):
         raise AppError(422, "fyers_app_missing", _APP_MISSING)
     moment = now or _now()
     state = token_urlsafe(32)
+    back = return_to.strip() if _return_ok(return_to) else ""
     with _LOCK:
+        _load_pending()
         _drop_expired(moment)
-        _PENDING[state] = (moment + _STATE_TTL, user_id)
+        _PENDING[state] = (moment + _STATE_TTL, user_id, back)
+        _save_pending()
     query = urllib.parse.urlencode(
         {
             "client_id": settings.fyers_app_id.strip(),
@@ -121,10 +126,18 @@ def complete_login(
     *,
     post=None,
     now: datetime | None = None,
-) -> tuple[str, datetime]:
+) -> tuple[str, datetime, str]:
     moment = now or _now()
-    user_id = _consume_state(state.strip(), moment)
+    found = _consume_state(state.strip(), moment)
+    user_id = None if found is None else found[0]
+    back = "" if found is None else found[1]
     if user_id is None or not _auth_code_ok(auth_code):
+        logger.warning(
+            "Fyers callback rejected pending=%s state_present=%s auth_ok=%s",
+            _pending_count(),
+            bool(state.strip()),
+            _auth_code_ok(auth_code),
+        )
         raise AppError(400, "fyers_sign_in_failed", _SIGN_IN_FAILED)
     settings = get_settings()
     if not _app_saved(settings):
@@ -139,18 +152,22 @@ def complete_login(
     except (OSError, ValueError):
         logger.warning("Fyers sign-in could not be completed")
         raise AppError(502, "fyers_sign_in_failed", _SIGN_IN_FAILED) from None
-    tokens = _token_pair(body)
-    if tokens is None:
-        logger.warning("Fyers sign-in could not be completed")
-        raise AppError(502, "fyers_sign_in_failed", _SIGN_IN_FAILED)
-    access_token, refresh_token = tokens
     access_end = access_valid_until(moment)
     refresh_end = moment.astimezone(IST) + timedelta(days=_REFRESH_DAYS)
-    save_fyers_session(access_token, refresh_token, access_end.isoformat(), refresh_end.isoformat())
+    tokens = _token_pair(body)
+    if tokens is not None:
+        access_token, refresh_token = tokens
+        save_fyers_session(access_token, refresh_token, access_end.isoformat(), refresh_end.isoformat())
+    else:
+        access_token = _access_only(body)
+        if access_token is None:
+            _log_fyers(body)
+            raise AppError(502, "fyers_sign_in_failed", _SIGN_IN_FAILED)
+        save_fyers_access(access_token, access_end.isoformat())
     with _LOCK:
         global _failed_at
         _failed_at = None
-    return user_id, refresh_end
+    return user_id, refresh_end, back
 
 
 def ensure_access_token(
@@ -375,21 +392,97 @@ def _can_refresh(settings: Settings, moment: datetime) -> bool:
     )
 
 
-def _consume_state(state: str, moment: datetime) -> str | None:
-    if not state:
-        return None
+def _consume_state(state: str, moment: datetime) -> tuple[str, str] | None:
     with _LOCK:
+        _load_pending()
         _drop_expired(moment)
-        found = _PENDING.pop(state, None)
-    if found is None or found[0] <= moment:
-        return None
-    return found[1]
+        if state:
+            found = _PENDING.pop(state, None)
+            if found is not None and found[0] > moment:
+                _save_pending()
+                return found[1], found[2]
+        # Fyers often returns auth_code without echoing state.
+        if _PENDING:
+            key, (expires, user_id, back) = max(_PENDING.items(), key=lambda item: item[1][0])
+            if expires > moment:
+                _PENDING.pop(key, None)
+                _save_pending()
+                logger.info("Fyers callback used the latest pending sign-in")
+                return user_id, back
+        _save_pending()
+    return None
 
 
 def _drop_expired(moment: datetime) -> None:
-    stale = [key for key, (expires, _) in _PENDING.items() if expires <= moment]
+    stale = [key for key, (expires, _user, _back) in _PENDING.items() if expires <= moment]
     for key in stale:
         _PENDING.pop(key, None)
+
+
+def _return_ok(value: str) -> bool:
+    """Admin on this computer, Expo Go, or the Quantivo app. Nothing else is opened."""
+    parsed = urllib.parse.urlparse(value.strip())
+    if parsed.query or parsed.fragment or parsed.username or parsed.password:
+        return False
+    path = parsed.path.rstrip("/") or "/"
+    # Expo Router deep links may be "/admin" or "/--/admin".
+    if path.endswith("/admin"):
+        path = "/admin"
+    if parsed.scheme == "quantivo":
+        if parsed.netloc == "admin" and path in {"/", "/admin"}:
+            return True
+        return parsed.netloc == "" and path == "/admin"
+    if parsed.scheme == "exp":
+        return path == "/admin"
+    if parsed.scheme in {"http", "https"} and parsed.hostname in {"localhost", "127.0.0.1"}:
+        return path == "/admin"
+    return False
+
+
+def _pending_count() -> int:
+    with _LOCK:
+        _load_pending()
+        return len(_PENDING)
+
+
+def _load_pending() -> None:
+    if not _PENDING_PATH.exists():
+        return
+    try:
+        raw = json.loads(_PENDING_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return
+    if not isinstance(raw, dict):
+        return
+    loaded: dict[str, tuple[datetime, str, str]] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str) or not isinstance(value, dict):
+            continue
+        expires_raw = value.get("expires")
+        user_id = value.get("user_id")
+        back = value.get("return_to", "")
+        if not isinstance(expires_raw, str) or not isinstance(user_id, str):
+            continue
+        if not isinstance(back, str):
+            back = ""
+        expires = _parse(expires_raw)
+        if expires is None:
+            continue
+        loaded[key] = (expires, user_id, back)
+    _PENDING.clear()
+    _PENDING.update(loaded)
+
+
+def _save_pending() -> None:
+    payload = {
+        key: {"expires": expires.isoformat(), "user_id": user_id, "return_to": back}
+        for key, (expires, user_id, back) in _PENDING.items()
+    }
+    try:
+        _PENDING_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _PENDING_PATH.write_text(json.dumps(payload), encoding="utf-8")
+    except OSError:
+        logger.warning("Fyers pending sign-in could not be saved")
 
 
 def _app_hash(settings: Settings) -> str:
@@ -399,7 +492,7 @@ def _app_hash(settings: Settings) -> str:
 
 def _auth_code_ok(value: str) -> bool:
     cleaned = value.strip()
-    return 8 <= len(cleaned) <= 2048 and " " not in cleaned and "\n" not in cleaned
+    return 8 <= len(cleaned) <= 8192 and " " not in cleaned and "\n" not in cleaned
 
 
 def _token_pair(body: str) -> tuple[str, str] | None:
@@ -418,9 +511,13 @@ def _access_only(body: str) -> str | None:
     if payload is None:
         return None
     access_token = payload.get("access_token")
-    if not isinstance(access_token, str):
-        return None
-    return access_token
+    if isinstance(access_token, str) and access_token.strip():
+        return access_token.strip()
+    data = payload.get("data")
+    nested = data.get("access_token") if isinstance(data, dict) else None
+    if isinstance(nested, str) and nested.strip():
+        return nested.strip()
+    return None
 
 
 def _ok_payload(body: str) -> dict | None:
@@ -560,5 +657,5 @@ def _post(url: str, payload: dict) -> str:
         with urllib.request.urlopen(request, timeout=10) as response:
             return response.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
-        exc.read()
+        _log_fyers(exc.read().decode("utf-8", errors="replace"))
         raise

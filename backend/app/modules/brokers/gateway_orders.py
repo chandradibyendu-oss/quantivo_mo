@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import json
 import subprocess
+from urllib import error
 
-from app.core.config import get_settings
+from app.modules.brokers.gateway_transport import post_with_status
 
 _UNREAD = "The egress did not answer. No order was sent."
 _PATHS = {
@@ -27,43 +28,22 @@ def post_json(path: str, body: dict, *, runner=None) -> tuple[int, dict]:
         raise ValueError(_UNREAD)
     payload = json.dumps(body).encode()
     try:
-        raw = (runner or _ssh)(path, payload)
+        raw = (runner or _call)(path, payload)
         return _split(raw)
-    except (OSError, subprocess.TimeoutExpired, TimeoutError, UnicodeError, json.JSONDecodeError):
+    except (
+        OSError,
+        subprocess.TimeoutExpired,
+        TimeoutError,
+        UnicodeError,
+        json.JSONDecodeError,
+        error.URLError,
+        error.HTTPError,
+    ):
         raise OSError(_UNREAD) from None
 
 
-def _ssh(path: str, payload: bytes) -> bytes:
-    settings = get_settings()
-    user = settings.broker_gateway_user.strip() or "root"
-    command = [
-        "ssh",
-        "-i",
-        settings.broker_gateway_key.strip(),
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "StrictHostKeyChecking=accept-new",
-        "-o",
-        "ConnectTimeout=8",
-        f"{user}@{settings.broker_gateway_host.strip()}",
-        "curl -sS --max-time 12 -H Content-Type:application/json "
-        "--data-binary @- -w $'\\n%{http_code}' "
-        + _PATHS[path],
-    ]
-    try:
-        completed = subprocess.run(
-            command,
-            input=payload,
-            capture_output=True,
-            timeout=20,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise TimeoutError(_UNREAD) from exc
-    if not completed.stdout:
-        raise OSError(_UNREAD)
-    return completed.stdout
+def _call(path: str, payload: bytes) -> bytes:
+    return post_with_status(_PATHS[path], payload)
 
 
 def _split(raw: bytes) -> tuple[int, dict]:

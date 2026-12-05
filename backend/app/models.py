@@ -18,6 +18,7 @@ from app.modules.progress.models import MinuteBar, MinuteBarDay
 from app.modules.risk.models import RiskProfile
 from app.modules.scanners.models import ChannelRegistration, Scanner, ScannerProvider, SourceChannel
 from app.modules.signals.models import CallClock, Signal
+from app.modules.watchlist.models import WatchPin
 from app.modules.subscriptions.models import (
     PaymentTransaction,
     ScannerSubscription,
@@ -53,4 +54,5 @@ __all__ = [
     "User",
     "UserRole",
     "UserSession",
+    "WatchPin",
 ]

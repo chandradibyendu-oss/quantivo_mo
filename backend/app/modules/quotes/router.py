@@ -2,16 +2,21 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.core.deps import CorrelationId, Db, Principal, require_permission
 from app.core.errors import AppError
 from app.modules.audit.service import record
 from app.modules.desk_ops import quantivo as quantivo_ops
-from app.modules.quotes.credentials import clear_fyers_credentials, save_fyers_app
+from app.modules.quotes.credentials import (
+    clear_fyers_credentials,
+    clear_fyers_session,
+    save_fyers_app,
+)
 from app.modules.quotes.schemas import (
     FyersConfigIn,
     FyersConfigOut,
+    FyersConnectIn,
     FyersConnectOut,
     QuantivoDeskOut,
     QuantivoGapRepairOut,
@@ -81,19 +86,20 @@ def update_fyers(
 
 
 @router.post("/fyers/connect", response_model=FyersConnectOut)
-def connect_fyers(principal: Writer) -> FyersConnectOut:
-    return FyersConnectOut(url=begin_login(str(principal.user.id)))
+def connect_fyers(principal: Writer, body: FyersConnectIn | None = None) -> FyersConnectOut:
+    return_to = "" if body is None else body.return_to
+    return FyersConnectOut(url=begin_login(str(principal.user.id), return_to=return_to))
 
 
-@router.get("/fyers/callback", response_class=HTMLResponse)
+@router.get("/fyers/callback", response_class=HTMLResponse, response_model=None)
 def fyers_callback(
     db: Db,
     correlation_id: CorrelationId,
     auth_code: str = "",
     state: str = "",
-) -> HTMLResponse:
+) -> HTMLResponse | RedirectResponse:
     try:
-        user_id, refresh_end = complete_login(state, auth_code)
+        user_id, refresh_end, return_to = complete_login(state, auth_code)
     except AppError:
         return HTMLResponse(_FAILED, status_code=400)
     record(
@@ -105,7 +111,28 @@ def fyers_callback(
         actor_user_id=UUID(user_id),
         correlation_id=correlation_id,
     )
+    if return_to:
+        return RedirectResponse(return_to, status_code=303)
     return HTMLResponse(_CONNECTED)
+
+
+@router.post("/fyers/disconnect", response_model=FyersConfigOut)
+def disconnect_fyers(
+    principal: Writer,
+    db: Db,
+    correlation_id: CorrelationId,
+) -> FyersConfigOut:
+    clear_fyers_session()
+    record(
+        db,
+        action="quotes.fyers_disconnected",
+        entity_type="quote_feed",
+        entity_id=None,
+        payload={"connected": False, "app_saved": True},
+        actor_user_id=principal.user.id,
+        correlation_id=correlation_id,
+    )
+    return _status()
 
 
 @router.delete("/fyers", response_model=FyersConfigOut)

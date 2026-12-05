@@ -23,6 +23,10 @@ class FyersConfigOut(BaseModel):
     detail: str
 
 
+class FyersConnectIn(BaseModel):
+    return_to: str = ""
+
+
 class FyersConnectOut(BaseModel):
     url: str
 

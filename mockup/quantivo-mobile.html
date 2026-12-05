@@ -31,22 +31,14 @@
             <button type="button" class="sound" data-action="sound" aria-label="Mute all sounds" hidden></button>
           </header>
           <div class="links" data-links hidden></div>
-          <nav class="menu-sheet" aria-label="Sections" hidden>
-            <button type="button" data-action="go" data-go="home">Home</button>
-            <button type="button" data-action="go" data-go="scanners">Scanners</button>
-            <button type="button" data-action="go" data-go="orders">Orders</button>
-            <button type="button" data-action="go" data-go="admin">Admin</button>
-            <button type="button" data-action="go" data-go="account">Account</button>
-            <button type="button" data-action="go" data-go="settings">Settings</button>
-          </nav>
+          <nav class="menu-sheet" aria-label="Sections" hidden></nav>
           <div class="stage" data-mount></div>
           <nav class="appnav" aria-label="Sections" hidden>
-            <button type="button" data-action="go" data-go="home">Home</button>
-            <button type="button" data-action="go" data-go="scanners">Scanners</button>
-            <button type="button" data-action="go" data-go="orders">Orders</button>
-            <button type="button" data-action="go" data-go="admin">Admin</button>
-            <button type="button" data-action="go" data-go="account">Account</button>
-            <button type="button" data-action="go" data-go="settings">Settings</button>
+            <button type="button" data-action="go" data-go="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2 12 4.5l8 6.7"/><path d="M7.2 10.4V19h9.6v-8.6"/></svg><span>Home</span></button>
+            <button type="button" data-action="go" data-go="watchlist"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.2" r="2.4"/><path d="M12 9.6v10"/></svg><span>Watchlist</span></button>
+            <button type="button" data-action="go" data-go="scanners"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.2" cy="12" r="1.5" fill="currentColor" stroke="none"/><path d="M10 8.2a6 6 0 0 1 0 7.6"/><path d="M13.4 5.2a10 10 0 0 1 0 13.6"/></svg><span>Scanners</span></button>
+            <button type="button" data-action="go" data-go="orders"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="3.8" width="11" height="16.4" rx="1.6"/><path d="M9.2 8.2h5.6M9.2 12h5.6M9.2 15.8h3.6"/></svg><span>Orders</span></button>
+            <button type="button" data-action="go" data-go="account"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.2" r="3"/><path d="M6.4 19.2c1.1-3.1 2.9-4.6 5.6-4.6s4.5 1.5 5.6 4.6"/></svg><span>Account</span></button>
           </nav>
         </div>
       </article>
@@ -58,6 +50,7 @@
           <nav class="rail" aria-label="Sections" hidden>
             <div class="mark">Quantivo</div>
             <button type="button" data-action="go" data-go="home">Home</button>
+            <button type="button" data-action="go" data-go="watchlist">Watchlist</button>
             <button type="button" data-action="go" data-go="scanners">Scanners</button>
             <button type="button" data-action="go" data-go="orders">Orders</button>
             <button type="button" data-action="go" data-go="admin">Admin</button>
@@ -229,20 +222,35 @@
       </article>
       <button type="button" class="primary" data-action="open-feed">Open feed</button>
     </section>
+    <section data-screen="watchlist" hidden>
+      <h2>Watchlist</h2>
+      <p class="fine">Stocks you pin on any scanner, and stocks with an order saved today. A saved order stays here. It is not sent to a broker.</p>
+      <div data-watch></div>
+    </section>
     <section data-screen="orders" hidden>
       <h2>Orders</h2>
       <p class="fine">A fill and an active stop appear only after Zerodha reports them.</p>
       <div data-orders></div>
     </section>
     <section data-screen="account" hidden>
-      <h2>Account</h2>
+      <button type="button" class="account-row" data-action="go" data-go="account-profile"><span><strong>Profile</strong><small data-account-profile></small></span><span aria-hidden="true">›</span></button>
+      <button type="button" class="account-row" data-action="go" data-go="account-risk"><span><strong>Risk</strong><small data-account-risk></small></span><span aria-hidden="true">›</span></button>
+      <button type="button" class="account-row" data-action="go" data-go="account-broker"><span><strong>Broker</strong><small data-account-broker-summary>Zerodha · Not signed in</small></span><span aria-hidden="true">›</span></button>
+      <button type="button" class="account-row" data-action="go" data-go="settings"><span><strong>Settings</strong><small>Sounds and voice</small></span><span aria-hidden="true">›</span></button>
+      <button type="button" class="account-row" data-action="go" data-go="admin"><span><strong>Admin</strong><small>Feeds and scanners</small></span><span aria-hidden="true">›</span></button>
+      <button type="button" class="account-row danger" data-action="go" data-go="account-signout"><span><strong>Sign out</strong></span><span aria-hidden="true">›</span></button>
+    </section>
+    <section data-screen="account-profile" hidden>
       <label class="field">Display name
         <input data-name maxlength="40" placeholder="Optional">
       </label>
       <dl class="facts">
         <div><dt>Mobile</dt><dd data-account-mobile></dd></div>
       </dl>
-      <h3>Risk profile</h3>
+      <button type="button" class="primary" data-action="save-profile">Save</button>
+      <p class="result" data-profile-saved hidden>Saved.</p>
+    </section>
+    <section data-screen="account-risk" hidden>
       <div class="risk-edit">
         <label class="field">Capital set aside (₹)
           <input data-risk="capital" inputmode="decimal" value="50000">
@@ -274,13 +282,19 @@
       </div>
       <p class="error" data-error="risk" hidden></p>
       <p class="fine">Choose one of those two. The figure you enter cannot exceed the capital set aside. Capital set aside is not the share count.</p>
-      <button type="button" class="primary" data-action="save-account">Save account</button>
+      <button type="button" class="primary" data-action="save-account">Save</button>
       <p class="result" data-account-saved hidden>Saved. The next call uses this quantity.</p>
-      <h3>Zerodha</h3>
-      <p>Not signed in.</p>
-      <p class="fine">Sign in on Zerodha. The session lasts until 6:00 AM IST and is not refreshed. Sign in again after that. After the Zerodha window closes, Account reads the session again and shows the equity margin available. That amount is read through the egress. This build does not send an order.</p>
+    </section>
+    <section data-screen="account-broker" hidden>
+      <p class="meta">Orders and margin use the broker you choose. Zerodha is the one this build can sign in.</p>
+      <button type="button" class="account-row" aria-pressed="true"><span><strong>Zerodha</strong><small data-account-broker>Not signed in</small></span></button>
+      <p data-broker-line>Not signed in.</p>
+      <p class="fine">Sign in on Zerodha. The session lasts until 6:00 AM IST and is not refreshed. Sign in again after that. Sign in opens Zerodha in the same window, then that window returns to Broker and does not stay on the sign-in address. This page reads the session again and shows the equity margin available. That amount is read through the egress. This build does not send an order.</p>
       <button type="button" class="primary" data-action="broker">Sign in on Zerodha</button>
-      <button type="button" class="ghost" data-action="logout">Log out</button>
+    </section>
+    <section data-screen="account-signout" hidden>
+      <p class="lead">This phone will need a code to open Quantivo again.</p>
+      <button type="button" class="ghost" data-action="logout">Sign out</button>
     </section>
     <section data-screen="settings" hidden>
       <h2>Settings</h2>
@@ -329,7 +343,7 @@
       <article class="offer">
         <h3>Zerodha trading</h3>
         <p>Kite app saved.</p>
-        <p class="fine">Save the Kite Connect api key and api secret once, and register the callback URL on that app. A trader signs in on Zerodha from Account. The session lasts until 6:00 AM IST. Zerodha does not refresh it. This build does not send an order.</p>
+        <p class="fine">Save the Kite Connect api key and api secret once, and register the callback URL on that app. A trader signs in on Zerodha from Broker. The session lasts until 6:00 AM IST. Zerodha does not refresh it. This build does not send an order.</p>
       </article>
       <h3>Saved orders</h3>
       <article class="offer">
@@ -488,7 +502,9 @@
 }
 #qm-app .desk-mark { display: none; }
 #qm-app .bar-tabs { flex: 1; min-width: 0; margin-top: 0; }
-#qm-app .bar-tabs button { font-size: 1.15rem; }
+#qm-app .device-phone .bar { flex-wrap: wrap; }
+#qm-app .device-phone .bar .bar-tabs { flex: 1 0 100%; min-width: 100%; order: 5; }
+#qm-app .bar-tabs button { font-size: 1.15rem; flex: 0 0 auto; }
 #qm-app .device-phone [data-home-heading] { display: none; }
 #qm-app .device-phone [data-screen="home"] > .tabs[aria-label="Scanner"] { display: none; }
 #qm-app .stage {
@@ -682,6 +698,24 @@
 }
 #qm-app .switch[aria-pressed="true"] { background: #cfc6b6; }
 #qm-app .switch[aria-pressed="true"]::after { left: 2px; }
+#qm-app .account-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 2px;
+  border: 0;
+  border-bottom: 1px solid light-dark(#e4dccf, #2c2822);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+#qm-app .account-row strong { display: block; font-size: 1.05rem; }
+#qm-app .account-row small { display: block; margin-top: 2px; color: #626b78; font-size: 0.82rem; }
+#qm-app .account-row.danger { margin-top: 18px; border-top: 1px solid light-dark(#e4dccf, #2c2822); }
+#qm-app .account-row.danger strong { color: #c23b3b; }
 #qm-app .menu-sheet {
   display: flex;
   flex-direction: column;
@@ -696,8 +730,36 @@
   font-size: 1.2rem;
   padding: 16px 4px;
 }
-#qm-app .appnav {
-  display: none;
+#qm-app .device-phone .appnav:not([hidden]) {
+  display: flex;
+  border-top: 1px solid light-dark(#e4dccf, #2c2822);
+  background: light-dark(#fffdf8, #1c1914);
+}
+#qm-app .device-phone .appnav button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 56px;
+  padding: 6px 2px 8px;
+  text-align: center;
+  font-size: 0.68rem;
+  line-height: 1;
+}
+#qm-app .device-phone .appnav svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#qm-app .device-phone .appnav button[aria-current="page"] {
+  color: #0d5c48;
+  background: transparent;
 }
 #qm-app .appnav button, #qm-app .rail button {
   border: 0;
@@ -884,16 +946,16 @@
   color: inherit;
   padding: 12px 0;
 }
-#qm-app .signal .sym { font-size: 20px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#qm-app .symline { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-width: 0; }
+#qm-app .signal .sym { font-size: 20px; font-weight: 700; flex: 0 0 auto; max-width: 100%; }
+#qm-app .symline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 #qm-app .stars { color: #8a6a12; font-size: 13px; letter-spacing: 0.4px; }
-#qm-app .side { font-size: 18px; font-weight: 700; }
+#qm-app .side { flex: 0 0 auto; font-size: 18px; font-weight: 700; }
 #qm-app .buy { color: light-dark(#16804A, #8dcea0); }
 #qm-app .sell { color: light-dark(#C23B3B, #f0a097); }
 #qm-app .signal .sub { grid-column: 1 / -1; }
 #qm-app .signal-row {
   display: grid;
-  grid-template-columns: 1fr 40px;
+  grid-template-columns: 1fr auto auto;
   align-items: start;
   border-top: 1px solid light-dark(#e4dccf, #2c2822);
 }
@@ -1073,6 +1135,7 @@
     selected: "RELIANCE",
     product: "MIS",
     confirmed: "",
+    pins: { RELIANCE: true },
     ticket: "",
     editing: false,
     quantity: "",
@@ -1088,6 +1151,7 @@
     adminWarn: "",
     signedOut: false,
     accountSaved: false,
+    profileSaved: false,
     soundMuted: false,
     linksOpen: false,
     scannerMuted: {},
@@ -1206,7 +1270,13 @@
     return signals.filter(function (item) { return item.symbol === symbol; })[0];
   }
   function inApp() {
-    return state.screen === "home" || state.screen === "detail" || state.screen === "scanners" || state.screen === "orders" || state.screen === "account" || state.screen === "settings";
+    var screen = state.screen;
+    return screen === "home" || screen === "detail" || screen === "chart" || screen === "scanners" || screen === "orders" || screen === "account" || screen.indexOf("account-") === 0 || screen === "settings" || screen === "admin";
+  }
+  function phoneSection(screen) {
+    if (screen === "detail" || screen === "chart") return "home";
+    if (screen.indexOf("account-") === 0 || screen === "settings" || screen === "admin") return "account";
+    return screen;
   }
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -1381,6 +1451,35 @@
     host.appendChild(el("p", "meta", "Trigger " + price(signal.trigger) + " · Stop " + price(signal.stop)));
   }
 
+  function paintWatch(host) {
+    host.replaceChildren();
+    var shown = signals.filter(function (signal) {
+      return state.pins[signal.symbol] || state.confirmed === signal.symbol;
+    });
+    if (!shown.length) {
+      host.appendChild(el("p", "lead", "No pinned stocks yet. Pin one from a scanner."));
+      return;
+    }
+    shown.forEach(function (signal) {
+      var row = el("div", "signal");
+      var pinned = !!state.pins[signal.symbol];
+      var saved = state.confirmed === signal.symbol;
+      var why = pinned && saved ? "Pinned · Saved today" : saved ? "Saved today" : "Pinned";
+      row.appendChild(el("span", "sym", signal.symbol + " " + (signal.side === "BUY" ? "Buy" : "Sell")));
+      row.appendChild(el("span", "sub", why + " · Mani's Channel"));
+      if (pinned) {
+        var unpin = document.createElement("button");
+        unpin.type = "button";
+        unpin.className = "ghost";
+        unpin.setAttribute("data-action", "pin");
+        unpin.setAttribute("data-symbol", signal.symbol);
+        unpin.textContent = "Unpin";
+        row.appendChild(unpin);
+      }
+      host.appendChild(row);
+    });
+  }
+
   function paintList(host) {
     host.replaceChildren();
     var shown = 0;
@@ -1426,12 +1525,22 @@
         qty.textContent = "No qty";
       }
       button.appendChild(qty);
+      var pin = document.createElement("button");
+      pin.type = "button";
+      pin.className = "chart-link";
+      pin.setAttribute("data-action", "pin");
+      pin.setAttribute("data-symbol", signal.symbol);
+      pin.setAttribute("aria-pressed", state.pins[signal.symbol] ? "true" : "false");
+      pin.setAttribute("aria-label", (state.pins[signal.symbol] ? "Remove " : "Pin ") + signal.symbol);
+      pin.textContent = state.pins[signal.symbol] ? "Unpin" : "Pin";
       if (signal.segment === "Equity") {
         var row = el("div", "signal-row");
         row.appendChild(button);
+        row.appendChild(pin);
         row.appendChild(chartButton(signal.symbol));
         host.appendChild(row);
       } else {
+        button.appendChild(pin);
         host.appendChild(button);
       }
     });
@@ -1574,7 +1683,7 @@
     host.appendChild(el("h3", "", "Broker"));
     host.appendChild(el("p", "lead", state.broker === "connected"
       ? "Connected until 6:00 AM IST. This build does not send an order."
-      : "Sign in on Zerodha from Account. This build does not send an order."));
+      : "Sign in on Zerodha from Broker. This build does not send an order."));
     if (status === "active" && quoted.ok) {
       var sides = el("div", "choice");
       ["BUY", "SELL"].forEach(function (side) {
@@ -1610,7 +1719,7 @@
         edit.setAttribute("data-action", "toggle-edit");
         edit.textContent = state.editing ? "Hide price edits" : "Edit prices";
         host.appendChild(edit);
-        if (state.broker !== "connected") host.appendChild(el("p", "warn", "Sign in on Zerodha from Account before confirming."));
+        if (state.broker !== "connected") host.appendChild(el("p", "warn", "Sign in on Zerodha from Broker before confirming."));
         else if (!sideOk) host.appendChild(el("p", "warn", state.ticket === "BUY" ? "For a buy, the stop must be below the trigger." : "For a sell, the stop must be above the trigger."));
         else if (!ticketQuote.ok) host.appendChild(el("p", "warn", ticketQuote.reason));
         if (state.confirmed === signal.symbol) {
@@ -1637,27 +1746,28 @@
 
   function paint() {
     var app = inApp();
+    var up = state.screen === "detail" || state.screen === "activate" || state.screen === "chart";
+    var accountPage = state.screen.indexOf("account-") === 0 || state.screen === "settings" || state.screen === "admin";
     root.querySelectorAll(".chrome").forEach(function (chrome) {
       chrome.setAttribute("data-mode", app ? "app" : "gate");
     });
-    root.querySelectorAll(".appnav, .rail").forEach(function (nav) {
+    root.querySelectorAll(".appnav").forEach(function (nav) {
+      nav.hidden = !app || up;
+    });
+    root.querySelectorAll(".rail").forEach(function (nav) {
       nav.hidden = !app;
     });
-    var up = state.screen === "detail" || state.screen === "activate";
     root.querySelectorAll(".menu-button").forEach(function (button) {
-      button.hidden = !app || up;
-      button.textContent = "☰";
-      button.setAttribute("aria-label", state.menuOpen ? "Close navigation" : "Open navigation");
-      button.setAttribute("aria-expanded", state.menuOpen ? "true" : "false");
+      button.hidden = true;
     });
     root.querySelectorAll(".menu-sheet").forEach(function (nav) {
-      nav.hidden = !app || !state.menuOpen;
+      nav.hidden = true;
     });
     root.querySelectorAll(".device-phone .stage").forEach(function (stage) {
-      stage.hidden = app && state.menuOpen;
+      stage.hidden = false;
     });
     root.querySelectorAll(".back").forEach(function (button) {
-      button.hidden = state.screen !== "detail" && state.screen !== "activate" && state.screen !== "code";
+      button.hidden = state.screen !== "detail" && state.screen !== "activate" && state.screen !== "code" && state.screen !== "chart" && !accountPage;
       button.textContent = "←";
       button.setAttribute("aria-label", "Back");
     });
@@ -1684,8 +1794,10 @@
       removeOrder.textContent = "Delete saved order";
       host.appendChild(removeOrder);
     });
-    var current = state.screen === "detail" ? "home" : state.screen;
+    var railCurrent = state.screen === "detail" || state.screen === "chart" ? "home" : state.screen.indexOf("account-") === 0 ? "account" : state.screen;
     root.querySelectorAll("[data-go]").forEach(function (button) {
+      var phone = !!button.closest(".appnav");
+      var current = phone ? phoneSection(state.screen) : railCurrent;
       if (app && button.getAttribute("data-go") === current) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
@@ -1765,6 +1877,7 @@
       node.textContent = message;
     });
     root.querySelectorAll("[data-list]").forEach(paintList);
+    root.querySelectorAll("[data-watch]").forEach(paintWatch);
     root.querySelectorAll("[data-detail]").forEach(paintDetail);
     root.querySelectorAll("[data-chart]").forEach(paintChart);
     var otherScanner = state.scanner === "other";
@@ -1780,7 +1893,24 @@
       node.textContent = missing.length ? "Not registered for " + missing.map(function (item) { return item.label; }).join(", ") + ". That channel is not shown." : "";
     });
     var onHome = state.screen === "home";
-    root.querySelectorAll(".device-phone .bar .mark").forEach(function (node) { node.hidden = onHome; });
+    var markTitle = {
+      account: "Account",
+      "account-profile": "Profile",
+      "account-risk": "Risk",
+      "account-broker": "Broker",
+      "account-signout": "Sign out",
+      settings: "Settings",
+      admin: "Admin",
+      orders: "Orders",
+      watchlist: "Watchlist",
+      scanners: "Scanners",
+      detail: state.selected,
+      chart: state.selected
+    }[state.screen] || "Quantivo";
+    root.querySelectorAll(".device-phone .bar .mark").forEach(function (node) {
+      node.hidden = onHome;
+      if (!onHome) node.textContent = markTitle;
+    });
     root.querySelectorAll(".device-phone [data-bar-scanners]").forEach(function (node) { node.hidden = !onHome; });
     root.querySelectorAll("[data-action='scanner']").forEach(function (button) {
       button.setAttribute("aria-pressed", button.getAttribute("data-scanner") === state.scanner ? "true" : "false");
@@ -1853,6 +1983,21 @@
     root.querySelectorAll("[data-account-mobile]").forEach(function (node) {
       node.textContent = "+91 " + state.mobile;
     });
+    root.querySelectorAll("[data-account-profile]").forEach(function (node) {
+      node.textContent = state.name.trim() ? state.name.trim() : "+91 " + state.mobile;
+    });
+    root.querySelectorAll("[data-account-risk]").forEach(function (node) {
+      node.textContent = state.risk.basis === "amount" ? "Fixed amount" : "Maximum loss";
+    });
+    root.querySelectorAll("[data-account-broker-summary]").forEach(function (node) {
+      node.textContent = "Zerodha · " + (state.broker === "connected" ? "Signed in" : "Not signed in");
+    });
+    root.querySelectorAll("[data-account-broker]").forEach(function (node) {
+      node.textContent = state.broker === "connected" ? "Signed in" : "Not signed in";
+    });
+    root.querySelectorAll("[data-profile-saved]").forEach(function (node) {
+      node.hidden = !state.profileSaved;
+    });
     root.querySelectorAll("[data-admin-kind]").forEach(function (button) {
       button.setAttribute("aria-pressed", button.getAttribute("data-admin-kind") === state.adminKind ? "true" : "false");
     });
@@ -1923,6 +2068,11 @@
       paint();
       return;
     }
+    if (action === "save-profile") {
+      state.profileSaved = true;
+      paint();
+      return;
+    }
     if (action === "save-account") {
       var savedProfile = parsedRisk();
       state.errors.risk = savedProfile.error;
@@ -1937,6 +2087,12 @@
     }
     if (action === "sound") {
       state.soundMuted = !state.soundMuted;
+      paint();
+      return;
+    }
+    if (action === "pin") {
+      var pinnedSymbol = button.getAttribute("data-symbol");
+      state.pins[pinnedSymbol] = !state.pins[pinnedSymbol];
       paint();
       return;
     }
@@ -2046,6 +2202,7 @@
       else if (state.screen === "detail") state.screen = "home";
       else if (state.screen === "activate") state.screen = "start";
       else if (state.screen === "code") state.screen = "number";
+      else if (state.screen.indexOf("account-") === 0 || state.screen === "settings" || state.screen === "admin") state.screen = "account";
     } else if (action === "menu") {
       state.menuOpen = !state.menuOpen;
     } else if (action === "go") {

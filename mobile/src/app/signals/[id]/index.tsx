@@ -149,7 +149,7 @@ export default function SignalDetailScreen() {
               <Text style={ui.rowTitle}>{signal.broker.status}</Text>
               <Text style={ui.meta}>{signal.broker.message}</Text>
               {signal.broker.status !== "connected" ? (
-                <Pressable style={[ui.primary, { marginTop: 14 }]} onPress={() => router.push("/account")}>
+                <Pressable style={[ui.primary, { marginTop: 14 }]} onPress={() => router.push("/account/broker")}>
                   <Text style={ui.primaryText}>Sign in on Zerodha</Text>
                 </Pressable>
               ) : null}

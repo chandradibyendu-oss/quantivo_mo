@@ -218,17 +218,17 @@ Challenges expire, older unused challenges are consumed when a new one is issued
 
 **Rejected.** Calling a public quote API and presenting it as a scanner signal. Hard-coded performance numbers in the catalogue.
 
-## ADR-018 — Fixed broker egress, first on Lightsail
+## ADR-018 — Fixed broker egress, first on Vultr
 
-**Status:** Accepted. Read-only market quotes are amended by ADR-030.
+**Status:** Accepted. Amended: the first host is the Vultr instance in Delhi NCR, not Lightsail. Read-only market quotes are amended by ADR-030.
 
-**Context.** The first real broker is expected to allow order traffic only from a pre-registered source address. The pilot does not need multi-zone autoscaling. A later deployment must serve users across India, hundreds of scanners, and more than one broker without giving every application replica its own whitelist entry.
+**Context.** The first real broker is expected to allow order traffic only from a pre-registered source address. That address is already the Vultr instance at `139.84.177.175`. The pilot has a few users and does not need a second server, a load balancer, or multi-zone autoscaling. A later deployment must serve users across India, hundreds of scanners, and more than one broker without giving every application replica its own whitelist entry.
 
-**Decision.** Development has no broker egress. The first production deployment is Amazon Lightsail in Mumbai: a load balancer for TLS, one instance with a static IP, and a private managed PostgreSQL database. Broker, SMS, and scanner calls leave through that static IP. The scale deployment keeps the monolith and moves the stable address to one Elastic IP per broker, used only by that broker's gateway tasks. API replicas scale behind a load balancer in `ap-south-1` and do not call brokers directly. Details and diagrams are in [DEPLOYMENT.md](DEPLOYMENT.md).
+**Decision.** Development keeps the API on the developer machine. That API reaches the Vultr gateway over SSH. Wave 1 on the same instance runs Quantivo PDL, Compose Postgres/Redis, and the broker gateway. Wave 2 resizes toward about 8 GB, keeps `139.84.177.175`, and adds the mobile API (`127.0.0.1:8080`), feed worker, and database `quantivo_mobile` beside PDL. Uvicorn stays loopback; nginx publishes a pilot TLS hostname (`qmo-api.dibyenduchandra.com`) to that port. Auth remains `AUTH_PROVIDER=dev_mock` until a real SMS OTP provider exists. An operator SSH local forward remains available. When the API is colocated, `BROKER_GATEWAY_HOST=127.0.0.1` uses HTTP to the gateway and does not SSH. PostgreSQL, Redis, PDL, and the gateway stay off the public interface except nginx FYERS admin on port 80 and the mobile API TLS hostname on 443. The gateway calls Zerodha for margin, and it is the only process that may place, look up, modify, or cancel an order after review. The scale deployment keeps the monolith and moves the stable address to one Elastic IP per broker. Details and diagrams are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
-**Consequences.** The pilot has a single availability zone and a single egress address. A broker that requires an exclusive second IP, or user volume that exceeds a vertical resize, is the point to leave Lightsail. The phone never uses the whitelisted address. The probe that can sit on a trial address is `broker-gateway/` in this repository. It reports the outbound address, reads Zerodha's equity margin when the local API asks over SSH, and refuses place, lookup, modify, and cancel after checking the request. It has no database and does not keep the access token. Account shows that margin after the trader signs in on Zerodha.
+**Consequences.** The pilot has a single availability zone, a single machine, and a single egress address. A broker that requires an exclusive second IP, or a user count that is no longer a handful, is the point to leave this shape. The phone can reach the API without the laptop LAN tunnel. Production identity still needs a real OTP provider before treating the hostname as production. The gateway reports the outbound address, reads Zerodha's equity margin, and refuses place, lookup, modify, and cancel after checking the request. It has no database and does not keep the access token. Account shows that margin after the trader signs in on Zerodha.
 
-**Rejected.** Running the pilot on a home or office connection. Putting a public IP on every future API task. One microservice per broker in order to get a static IP.
+**Rejected.** Amazon Lightsail as the pilot while this address already exists. A separate database server and a load balancer for the first handful of users. Running the pilot on a home or office connection. Putting a public IP on every future API task. One microservice per broker in order to get a static IP. Sending an order from any machine other than `139.84.177.175`.
 
 ## ADR-019 — Mani Telegram channel is the first scanner adapter
 
@@ -236,7 +236,7 @@ Challenges expire, older unused challenges are consumed when a new one is issued
 
 **Context.** The Quantivo AI app already has a Mani tab. A Telethon user session polls one provider channel, a deterministic parser extracts buy-above, stop, and targets, and the UI reads stored calls. The HTTP handler does not call Telegram. The same shape is what the scanner port requires. The session file is a long-lived credential, and Telethon cannot share one session across many API processes.
 
-**Decision.** The first production feed is this adapter, deployed as one worker on the Lightsail instance. Channel id plus message id is the signal `external_ref`. The parser, the NSE name match, and the 09:15–15:30 IST accept window stay inside the adapter. A call that names the buy is stored even when the stop or the targets are still missing. Those levels are shown as Waiting and the call cannot be confirmed. The immediate next message, the following message id sent within 10 minutes, can fill them. A later message in the same channel that replies to the call can fill them too. The call stays under the first message. A message that is its own call, names another stock, or carries a different horizon stays separate. The API serves the normalized signals to entitled users. Suggested order quantity uses the platform risk formula. Capital divided by buy-above is not an order quantity. Unmatched names are not executable. The session file, `api_id`, and `api_hash` stay on the worker. Deployment detail is in [DEPLOYMENT.md](DEPLOYMENT.md).
+**Decision.** The first production feed is this adapter, deployed as one worker on the Vultr instance. Channel id plus message id is the signal `external_ref`. The parser, the NSE name match, and the 09:15–15:30 IST accept window stay inside the adapter. A call that names the buy is stored even when the stop or the targets are still missing. Those levels are shown as Waiting and the call cannot be confirmed. The immediate next message, the following message id sent within 10 minutes, can fill them. A later message in the same channel that replies to the call can fill them too. The call stays under the first message. A message that is its own call, names another stock, or carries a different horizon stays separate. The API serves the normalized signals to entitled users. Suggested order quantity uses the platform risk formula. Capital divided by buy-above is not an order quantity. Unmatched names are not executable. The session file, `api_id`, and `api_hash` stay on the worker. Deployment detail is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 **Consequences.** The pilot depends on one platform Telegram login remaining a member of the channel and authorized. Losing that session stops new calls until an operator signs in again. Scaling the API does not scale Telegram readers. Live prices are not part of this adapter. A last traded price is a separate Fyers read, in ADR-030. On a weekday from 09:15 to 15:30 IST the worker checks the channel about every 5 seconds. Outside that window it checks about once a minute. Home reads the stored calls again every 5 seconds while the list is open, and leaves the rows on screen during that read. The same read includes LTP from one Fyers data socket when a Fyers app is configured. A symbol with no recent tick reuses a quote for up to a minute.
 
@@ -354,9 +354,9 @@ The home row is All, then each source channel by its display name. All is the ca
 
 **Context.** A trader can hold more than one scanner, and each scanner has its own channels. Reaching another scanner meant opening the navigation list, then Scanners, then Open feed.
 
-**Decision.** Home shows the scanners the trader has activated as the title, and only when there are two or more. The row scrolls sideways. The selected name is larger and underlined. One tap opens that scanner, resets the channel to All, and shows that scanner's channels underneath. Channel names use text tabs under the title. The last opened scanner is the one Home returns to. A scanner that is not activated is not in the row. One held scanner keeps its name as the title.
+**Decision.** Home shows the scanners the trader has activated as the title, and only when there are two or more. The row scrolls sideways. The selected name is larger and underlined. One tap opens that scanner, resets the channel to All, and shows that scanner's channels underneath. Channel names use text tabs under the title. The names sit on their own row under the Fyers light, so each name is shown in full. The row still scrolls when the names are wider than the phone. The last opened scanner is the one Home returns to. A scanner that is not activated is not in the row. One held scanner keeps its name as the title.
 
-**Consequences.** The channel tabs always belong to the scanner that is open. With one held scanner the scanner row is absent.
+**Consequences.** The channel tabs always belong to the scanner that is open. With one held scanner the scanner row is absent. The last opened scanner is stored on the phone. The browser preview keeps it for that tab.
 
 **Rejected.** Putting every catalogue scanner in the row. A second trip through the Scanners screen for a scanner the trader already holds. Rounded rectangles for the scanner and channel switch.
 
@@ -374,7 +374,7 @@ The home row is All, then each source channel by its display name. All is the ca
 
 ## ADR-026 — The phone menu is the way between screens
 
-**Status:** Accepted.
+**Status:** Accepted. ADR-039 moves Home, Scanners, Orders, and Account onto the bottom bar and removes the hamburger. Settings, Sign out, and Admin are opened from Account.
 
 **Context.** The call list had grown into the only screen. Admin and sign out sat under the calls. A second provider would have had nowhere to appear except by replacing Mani's in that title.
 
@@ -412,9 +412,9 @@ The home row is All, then each source channel by its display name. All is the ca
 
 **Context.** Trading uses the trader's own Zerodha account. Fyers quotes stay a single server app. Kite Connect gives each login an access token and an empty refresh token. Zerodha's own description is that the token lasts until the next 6:00 AM IST flush, and a person has to sign in by hand at least once a day. A logout on Kite ends it sooner. The request token on the redirect lasts a few minutes.
 
-**Decision.** An operator saves one Kite Connect api key and api secret on Admin configuration. Those values stay in the server environment file. A trader signs in on Zerodha from Account. The redirect exchanges the request token on the server. The access token is written under `.quantivo/secrets/zerodha/` for that user and is not returned to the phone, stored in a table, or written into the audit payload. `broker_connections` records `zerodha`, the Zerodha client id, and the sign-in time. The session is connected until the next 06:00 IST after that sign-in. A sign-in at 06:00 lasts until the next morning. After 06:00 the account says the session ended. This build does not send an order.
+**Decision.** An operator saves one Kite Connect api key and api secret on Admin configuration. Those values stay in the server environment file. A trader signs in on Zerodha from Broker. Account opens Broker, and Zerodha is the only broker that page can sign in. The redirect exchanges the request token on the server. On the web preview the same window goes to Zerodha and comes back to Broker. A second window is not opened. The sign-in address is not left on screen. A return address is accepted only for the Quantivo app scheme or for Broker on this computer. The request token is not shown and is not sent back to the phone. The access token is written under `.quantivo/secrets/zerodha/` for that user and is not returned to the phone, stored in a table, or written into the audit payload. `broker_connections` records `zerodha`, the Zerodha client id, and the sign-in time. The session is connected until the next 06:00 IST after that sign-in. A sign-in at 06:00 lasts until the next morning. After 06:00 the account says the session ended. This build does not send an order.
 
-**Consequences.** Quotes still come from Fyers. A connected Zerodha session does not place, modify, or cancel an order. The phone shows the 6:00 AM limit on Account. After the Zerodha sign-in window returns, Account reads the session again so the Sign in control is not left on a finished login. Changing or removing the Kite app clears the stored sessions.
+**Consequences.** Quotes still come from Fyers. A connected Zerodha session does not place, modify, or cancel an order. The phone shows the 6:00 AM limit on Account. When the same window returns to Broker, that page reads the session again so the Sign in control is not left on a finished login. Changing or removing the Kite app clears the stored sessions.
 
 **Rejected.** Asking the trader for the Kite api secret. Putting the access token in Postgres. Refreshing the session without a sign-in. Treating the session as a rolling 24 hours from login. Sending an order while live trading is off.
 
@@ -484,11 +484,35 @@ The home row is All, then each source channel by its display name. All is the ca
 
 **Context.** A trader watching the list wants to hear a call arrive without reading every row. They also want one scanner quiet while another stays on, and a single control that silences everything. The voice itself belongs in Settings, where a phone keeps sound. Push delivery is still later.
 
-**Decision.** While the call list is open, this device speaks a new actionable call and plays a short tone first. The calls already on screen when the list is first seen are not read. More than three new calls on one scanner become one sentence. A speaker icon on the right of the top bar silences every scanner, on every screen. When more than one scanner is held, a smaller speaker sits beside that scanner name. Muting one scanner is remembered, and the top-bar speaker overrides it. Settings holds those switches, names the voice this phone will use, and plays one sample line. The choice is stored on this device only.
+**Decision.** While the call list is open, this device speaks a new actionable call and plays a short tone first. The calls already on screen when the list is first seen are not read. A call that leaves the list and later returns is not spoken again. More than three new calls on one scanner become one sentence. A speaker icon on the right of the top bar silences every scanner, on every screen. When more than one scanner is held, a smaller speaker sits beside that scanner name. Muting one scanner is remembered, and the top-bar speaker overrides it. Settings holds those switches, names the voice this phone will use, and plays one sample line. The choice is stored on this device only.
 
-**Consequences.** The spoken line names the side, the symbol, and the scanner. A missing speech engine still plays the tone after the page has been tapped. Opening the list does not announce the history. A scanner that is not the one on screen is still checked, so its mute and its new calls are honored. This does not send a push notification, and it does not change which calls are actionable.
+**Consequences.** The spoken line names the side, the symbol, and the scanner. The phone uses its own speech engine and plays the tone without a browser. The browser preview uses the browser speech engine, and that tone plays after the page has been tapped. A missing speech engine still plays the tone. Opening the list does not announce the history. A scanner that is not the one on screen is still checked, so its mute and its new calls are honored. This does not send a push notification, and it does not change which calls are actionable.
 
 **Rejected.** A sounds row in the menu as the only control. Reading the existing list aloud. Storing the mute on the server. Treating this as the later push-notification voice.
+
+## ADR-040 — Watchlist is pins plus today's saved orders
+
+**Status:** Accepted.
+
+**Context.** A trader follows a few names across Mani's Channel and Q Scanner, and also wants the names they saved an order for today in one place. A broker bar often has five places. Portfolio still cannot show the signed-in broker's holdings.
+
+**Decision.** The bottom bar is Home, Watchlist, Scanners, Orders, and Account. Each call row has a pin. The pin is the stock, for that trader, and it stays until they remove it. Watchlist shows every pin and every stock with an order saved today, from every scanner, once each. A cancelled or failed order is not saved today. The row names the scanners that still show that stock. This build saves the order and does not send it, so the row says saved, not filled.
+
+**Consequences.** Unpinning removes the pin. A stock with an order saved today remains until the next IST date. Another trader does not see these pins. Portfolio is not on the bar.
+
+**Rejected.** A device-only pin that disappears on the other screen. Calling a saved order a trade. Putting Portfolio on the bar before it can show broker holdings.
+
+## ADR-039 — The phone sections sit on a bottom bar
+
+**Status:** Accepted.
+
+**Context.** Home, Scanners, Orders, and Account are opened many times in a session. A hamburger puts them two taps away, and the thumb is at the bottom of a phone. A broker app uses that bottom row for a watchlist, a portfolio, and bids. This app's day is the call list. Portfolio is planned, and it is not on the bar until it can show the signed-in broker's holdings and today's profit and loss.
+
+**Decision.** A signed-in phone shows Home, Watchlist, Scanners, Orders, and Account on a bottom bar. Watchlist is the trader's pinned stocks and today's saved orders, from every scanner. Each place is a small icon with its name under it. The selected place is green. There is no hamburger. Account lists Profile, Risk, Broker, Settings, Sign out, and Admin when the person is an operator. Each of those opens its own page. Broker lists the brokers this build can sign in. Zerodha is the only one, and choosing it shows that session. Back on an Account page returns to Account, and the bottom bar stays so the other sections are still one tap away. The top bar keeps the Fyers light and the speaker. The scanner names sit on the next row, each shown in full, and that row scrolls when the names are wider than the phone. A call row shows the symbol and the side in full. A long mark wraps under them. A call, a chart, and a ticket hide the bottom bar and show a back arrow at the top left. The desktop review keeps its side list.
+
+**Consequences.** Switching section is one tap. A call gets that row of height back. Settings and sign out are reached from Account. An empty Portfolio tab is not shown.
+
+**Rejected.** Copying a broker bar that includes Portfolio or Bids before those screens exist. Five places are accepted once Watchlist can list real pins and today's saved orders. Portfolio is still not one of them. A hamburger beside a bottom bar. Hiding the top bar, which still carries the scanner, the light, and the speaker. Hiding the bottom bar on an Account page.
 
 ## ADR-038 — A top-bar light shows whether Fyers prices are live
 

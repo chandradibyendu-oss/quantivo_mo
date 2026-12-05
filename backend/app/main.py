@@ -22,6 +22,7 @@ from app.modules.risk.router import router as risk_router
 from app.modules.scanners.router import router as scanners_router
 from app.modules.signals.clock_router import router as clock_router
 from app.modules.signals.router import router as signals_router
+from app.modules.watchlist.router import router as watchlist_router
 
 logger = logging.getLogger("quantivo.access")
 
@@ -74,6 +75,7 @@ def create_app() -> FastAPI:
     app.include_router(orders_router)
     app.include_router(quotes_router)
     app.include_router(feeds_router)
+    app.include_router(watchlist_router)
 
     @app.get("/health", tags=["ops"])
     def health() -> dict:

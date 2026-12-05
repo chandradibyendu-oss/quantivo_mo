@@ -83,18 +83,42 @@ def http_unread_names() -> list[str]:
     return list(_HTTP_UNREAD_NAMES)
 
 
+# Routine PDL Nifty-100 tape catch-up — not a Mani/Telegram outage. Keep it off the global Live strip.
+_PDL_COVERAGE = re.compile(
+    r"Live 5m bars ready for \d+/\d+ names[^.]*\.\s*(?:Signals appear as bars load\.)?",
+    re.IGNORECASE,
+)
+_GLOBAL_DESK = re.compile(
+    r"FYERS (TOTP|session)|warmer cannot|warmer paused|Prior session .+ OHLC missing|TOTP sign-in blocked",
+    re.IGNORECASE,
+)
+
+
 def desk_warning() -> str | None:
-    """Last PDL live `warning` from a successful HTTP poll (FYERS/warmer health)."""
+    """Auth / prior-session desk failures for the global Calls light (not PDL coverage noise)."""
     return _DESK_WARNING
 
 
+def auth_desk_warning(text: str | None) -> str | None:
+    """Drop PDL warmer coverage lines so Mani's tab does not show Nifty 100 0/102 catch-up."""
+    if not text or not text.strip():
+        return None
+    cleaned = _PDL_COVERAGE.sub(" ", text).strip()
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ·")
+    if not cleaned or not _GLOBAL_DESK.search(cleaned):
+        return None
+    return cleaned
+
+
 def _remember_desk_warning(payload: dict) -> None:
-    """Keep the Quantivo desk warning so the phone can show why Today is empty."""
+    """Keep FYERS/auth desk failures only — not routine PDL 5m coverage for the Live strip."""
     global _DESK_WARNING
     raw = payload.get("warning")
-    if isinstance(raw, str) and raw.strip():
-        _DESK_WARNING = raw.strip()
-        return
+    if isinstance(raw, str):
+        auth = auth_desk_warning(raw)
+        if auth:
+            _DESK_WARNING = auth
+            return
     if payload.get("fyers_totp_blocked"):
         until = payload.get("fyers_totp_blocked_until") or "later"
         _DESK_WARNING = (
@@ -131,7 +155,7 @@ def poll_http_feeds(
     created = unchanged = revised = skipped = 0
     for feed in feeds:
         options = feed.options or {}
-        interval = int(options.get("poll_seconds") or 60)
+        interval = int(options.get("poll_seconds") or 15)
         previous = last_polled.get(feed.id)
         if previous is not None and (now - previous).total_seconds() < interval:
             continue
@@ -253,21 +277,32 @@ def outcome_guide(
     *,
     now: datetime | None = None,
 ) -> tuple[str, str, str] | None:
-    """A recorded target hit is Final. The desk does not send a stop time."""
+    """Desk HIT closes the call. Board target is 1.75R; 1.5R is the earlier touch."""
 
     if guide == "no_symbol":
         return None
     found = _HIT_LINE.search(note or "")
-    if found is None:
-        return None
-    clock = found.group(2)
-    label = f"Final {clock}"
-    if now is not None:
-        hit_day = date.fromisoformat(found.group(1))
-        today = now.astimezone(IST).date() if now.tzinfo is not None else now.date()
-        if hit_day != today:
-            label = f"Final {hit_day.day} {_MONTHS[hit_day.month - 1]} {clock}"
-    return "final", label, _FINAL_HINT
+    if found is not None:
+        return "final", _final_label(found.group(1), found.group(2), now, prefix="Final"), _FINAL_HINT
+    early = _EARLY_LINE.search(note or "")
+    if early is not None:
+        return (
+            "final",
+            _final_label(early.group(1), early.group(2), now, prefix="Final 1.5R"),
+            "The 1.5R target was touched. That is an exit on the phone; desk board target is 1.75R.",
+        )
+    return None
+
+
+def _final_label(day_raw: str, clock: str, now: datetime | None, *, prefix: str) -> str:
+    label = f"{prefix} {clock}"
+    if now is None:
+        return label
+    hit_day = date.fromisoformat(day_raw)
+    today = now.astimezone(IST).date() if now.tzinfo is not None else now.date()
+    if hit_day != today:
+        return f"{prefix} {hit_day.day} {_MONTHS[hit_day.month - 1]} {clock}"
+    return label
 
 
 @dataclass(frozen=True)

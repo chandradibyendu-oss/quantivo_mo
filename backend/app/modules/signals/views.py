@@ -187,6 +187,7 @@ def _card(
             and signal.stop_loss is not None
             and bool(signal.targets)
             and not _closed_for_orders(signal, status, now)
+            and guide not in CLOSED_MARKS
         ),
         guide=guide,  # type: ignore[arg-type]
         guide_label=guide_label,
@@ -325,6 +326,8 @@ def list_signals(
     cards = [apply_cap(card) for card in (quote_gate(card) for card in apply_progress(cards, now=now))]
     shown: list[SignalCard] = []
     for card in cards:
+        # Same-day PDL stays visible all cash session (hit, miss, or open).
+        # Only Buy/executable turns off when the desk records a target hit.
         if still_tracking(card, now):
             shown.append(card)
             continue

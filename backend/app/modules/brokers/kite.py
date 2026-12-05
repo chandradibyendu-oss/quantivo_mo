@@ -35,14 +35,14 @@ ORDERS_URL = "https://api.kite.trade/orders"
 TRADES_URL = "https://api.kite.trade/trades"
 _STATE_TTL = timedelta(minutes=10)
 _APP_MISSING = "Save the Kite Connect api key and api secret on Admin configuration."
-_SIGN_IN_FAILED = "Zerodha did not connect. Return to Account and sign in again."
+_SIGN_IN_FAILED = "Zerodha did not connect. Return to Broker and sign in again."
 _SIGN_IN_PROMPT = (
-    "Sign in on Zerodha from Account. The session lasts until 6:00 AM IST. "
+    "Sign in on Zerodha from Broker. The session lasts until 6:00 AM IST. "
     "Zerodha does not refresh it. Sign in again after 6:00 AM. This build does not send an order."
 )
 _EXPIRED = "The Zerodha session ended at 6:00 AM IST. Sign in on Zerodha again."
 _DISCONNECTED = (
-    "Zerodha is disconnected. Sign in on Zerodha from Account. This build does not send an order."
+    "Zerodha is disconnected. Sign in on Zerodha from Broker. This build does not send an order."
 )
 _CLEARED = (
     "The Zerodha app was removed. Sign in again after it is saved. "
@@ -51,7 +51,7 @@ _CLEARED = (
 _CLIENT = re.compile(r"^[A-Za-z0-9]{2,16}$")
 _REQUEST = re.compile(r"^[A-Za-z0-9]{8,128}$")
 _EXCHANGE = re.compile(r"^[A-Z]{2,8}$")
-_PENDING: dict[str, tuple[datetime, str]] = {}
+_PENDING: dict[str, tuple[datetime, str, str]] = {}
 _LOCK = threading.Lock()
 
 
@@ -61,6 +61,13 @@ class KiteLogin:
     client_id: str
     session_end: datetime
     exchanges: list[str]
+    return_to: str
+
+
+class LoginError(AppError):
+    def __init__(self, status_code: int, code: str, message: str, return_to: str) -> None:
+        super().__init__(status_code, code, message)
+        self.return_to = return_to
 
 
 @dataclass(frozen=True)
@@ -85,14 +92,15 @@ def app_saved() -> bool:
     return bool(settings.kite_api_key.strip() and settings.kite_api_secret.strip())
 
 
-def begin_login(user_id: str, now: datetime | None = None) -> str:
+def begin_login(user_id: str, now: datetime | None = None, *, return_to: str = "") -> str:
     if not app_saved():
         raise AppError(422, "kite_app_missing", _APP_MISSING)
     moment = now or datetime.now(IST)
     state = token_urlsafe(32)
+    back = return_to.strip() if _return_ok(return_to) else ""
     with _LOCK:
         _drop_expired(moment)
-        _PENDING[state] = (moment + _STATE_TTL, user_id)
+        _PENDING[state] = (moment + _STATE_TTL, user_id, back)
     settings = get_settings()
     query = urllib.parse.urlencode(
         {
@@ -114,12 +122,14 @@ def complete_login(
     secret_root=None,
 ) -> KiteLogin:
     moment = now or datetime.now(IST)
-    user_id = _consume_state(state.strip(), moment)
+    found = _consume_state(state.strip(), moment)
+    user_id = None if found is None else found[0]
+    back = "" if found is None else found[1]
     token_ok = _REQUEST.fullmatch(request_token.strip()) is not None
     if user_id is None or status.strip().lower() != "success" or not token_ok:
-        raise AppError(400, "kite_sign_in_failed", _SIGN_IN_FAILED)
+        raise LoginError(400, "kite_sign_in_failed", _SIGN_IN_FAILED, back)
     if not app_saved():
-        raise AppError(422, "kite_app_missing", _APP_MISSING)
+        raise LoginError(422, "kite_app_missing", _APP_MISSING, back)
     settings = get_settings()
     api_key = settings.kite_api_key.strip()
     raw = f"{api_key}{request_token.strip()}{settings.kite_api_secret.strip()}"
@@ -131,11 +141,11 @@ def complete_login(
         )
     except (OSError, ValueError):
         logger.warning("Zerodha sign-in could not be completed")
-        raise AppError(502, "kite_sign_in_failed", _SIGN_IN_FAILED) from None
+        raise LoginError(502, "kite_sign_in_failed", _SIGN_IN_FAILED, back) from None
     parsed = _session(body)
     if parsed is None:
         logger.warning("Zerodha sign-in could not be completed")
-        raise AppError(502, "kite_sign_in_failed", _SIGN_IN_FAILED)
+        raise LoginError(502, "kite_sign_in_failed", _SIGN_IN_FAILED, back)
     client_id, access_token, exchanges = parsed
     save_access_token(user_id, access_token, secret_root=secret_root)
     return KiteLogin(
@@ -143,6 +153,7 @@ def complete_login(
         client_id=client_id,
         session_end=session_end(moment),
         exchanges=exchanges,
+        return_to=back,
     )
 
 
@@ -311,19 +322,34 @@ def _session(body: dict) -> tuple[str, str, list[str]] | None:
     return client_id, access_token, exchanges or ["NSE"]
 
 
-def _consume_state(state: str, moment: datetime) -> str | None:
+def _consume_state(state: str, moment: datetime) -> tuple[str, str] | None:
     with _LOCK:
         _drop_expired(moment)
         pending = _PENDING.pop(state, None)
     if pending is None or moment > pending[0]:
         return None
-    return pending[1]
+    return pending[1], pending[2]
 
 
 def _drop_expired(moment: datetime) -> None:
-    stale = [key for key, (deadline, _user) in _PENDING.items() if moment > deadline]
+    stale = [key for key, (deadline, _user, _back) in _PENDING.items() if moment > deadline]
     for key in stale:
         _PENDING.pop(key, None)
+
+
+def _return_ok(value: str) -> bool:
+    """Broker on this computer, or the Quantivo app. Nothing else is opened."""
+    parsed = urllib.parse.urlparse(value.strip())
+    if parsed.query or parsed.fragment or parsed.username or parsed.password:
+        return False
+    path = parsed.path.rstrip("/") or "/"
+    if parsed.scheme == "quantivo":
+        if parsed.netloc == "account" and path == "/broker":
+            return True
+        return parsed.netloc == "" and path == "/account/broker"
+    if parsed.scheme in {"http", "https"} and parsed.hostname in {"localhost", "127.0.0.1"}:
+        return path == "/account/broker"
+    return False
 
 
 def _post(url: str, form: dict[str, str]) -> dict:

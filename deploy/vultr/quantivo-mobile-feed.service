@@ -1,0 +1,19 @@
+[Unit]
+Description=Quantivo mobile feed worker (Mani Telegram + Q Scanner PDL)
+After=network-online.target quantivo-mobile-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=quantivo-mobile
+Group=quantivo-mobile
+WorkingDirectory=/opt/quantivo-mobile/backend
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/opt/quantivo-mobile/backend/.env
+ExecStart=/opt/quantivo-mobile/.venv/bin/python -m app.feeds.worker
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

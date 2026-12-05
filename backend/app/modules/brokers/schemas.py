@@ -25,6 +25,10 @@ class KiteAccountOut(BaseModel):
     margin_detail: str | None = None
 
 
+class KiteConnectIn(BaseModel):
+    return_to: str = ""
+
+
 class KiteConnectOut(BaseModel):
     url: str
 

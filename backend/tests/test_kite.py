@@ -86,7 +86,42 @@ def test_a_trader_sign_in_stores_the_token_outside_the_table(client, db, tmp_pat
         )
         assert callback.status_code == 200, callback.text
         assert _ACCESS not in callback.text
-        assert "return to Account" in callback.text
+        assert "requestToken123" not in callback.text
+        assert "return to Broker" in callback.text
+
+        returned = client.post(
+            "/api/v1/broker/zerodha/connect",
+            headers=headers,
+            json={"return_to": "http://127.0.0.1:8081/account/broker"},
+        )
+        assert returned.status_code == 200, returned.text
+        returned_state = parse_qs(parse_qs(urlparse(returned.json()["url"]).query)["redirect_params"][0])[
+            "state"
+        ][0]
+        back = client.get(
+            "/api/v1/broker/zerodha/callback",
+            params={"request_token": "requestToken123", "status": "success", "state": returned_state},
+            follow_redirects=False,
+        )
+        assert back.status_code == 303, back.text
+        assert back.headers["location"] == "http://127.0.0.1:8081/account/broker"
+        assert "request_token" not in back.headers["location"]
+
+        refused = client.post(
+            "/api/v1/broker/zerodha/connect",
+            headers=headers,
+            json={"return_to": "https://example.com/account/broker"},
+        )
+        refused_state = parse_qs(parse_qs(urlparse(refused.json()["url"]).query)["redirect_params"][0])[
+            "state"
+        ][0]
+        stayed = client.get(
+            "/api/v1/broker/zerodha/callback",
+            params={"request_token": "requestToken123", "status": "success", "state": refused_state},
+            follow_redirects=False,
+        )
+        assert stayed.status_code == 200, stayed.text
+        assert "example.com" not in stayed.text
 
         account = client.get("/api/v1/broker/zerodha", headers=headers)
         assert account.status_code == 200, account.text

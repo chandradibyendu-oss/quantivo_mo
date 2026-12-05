@@ -181,7 +181,10 @@ def call_link(
         text = f"New calls are not coming in. {named} could not be read."
         return LinkLine("calls", "Calls", "down", "red", text, text)
     if desk_warning:
-        text = desk_warning.strip()
+        # Auth / prior-session only — ignore PDL Nifty-100 "0/102 bars ready" catch-up on Mani's tab.
+        from app.modules.feeds.pdl_sweep import auth_desk_warning
+
+        text = auth_desk_warning(desk_warning)
         if text:
             return LinkLine("calls", "Calls", "delayed", "amber", text, text)
     return LinkLine("calls", "Calls", "quiet", "green", None, "New calls are coming in.")

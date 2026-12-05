@@ -108,6 +108,35 @@ def test_from_entry_follows_the_price_on_the_row():
     assert move_from_entry(Decimal("7199"), Decimal("7178")) == "-0.29"
 
 
+def test_desk_target_hit_is_a_closed_mark_not_buy():
+    """1.75R and 1.5R desk hits both map to Final so Buy turns off (CLOSED_MARKS)."""
+    from app.modules.progress.marks import CLOSED_MARKS
+
+    now = datetime(2026, 12, 4, 12, 0, tzinfo=IST)
+    board = outcome_guide("Tata Steel\ntarget_hit=2026-12-04 10:15", "open", now=now)
+    assert board is not None
+    assert board[0] == "final"
+    assert board[0] in CLOSED_MARKS
+    assert board[1] == "Final 10:15"
+    early = outcome_guide(
+        "IndusInd\ntarget_15_hit=2026-12-04 10:45\ntarget_gain=+0.64",
+        "open",
+        now=now,
+    )
+    assert early is not None
+    assert early[0] == "final"
+    assert early[0] in CLOSED_MARKS
+    assert early[1] == "Final 1.5R 10:45"
+    # Prefer board 1.75R when both are present.
+    both = outcome_guide(
+        "ICICI\ntarget_hit=2026-12-04 10:10\ntarget_15_hit=2026-12-04 10:05",
+        "open",
+        now=now,
+    )
+    assert both is not None
+    assert both[1] == "Final 10:10"
+
+
 def test_remember_desk_warning_from_live_payload():
     from app.modules.feeds import pdl_sweep as mod
 
@@ -120,6 +149,30 @@ def test_remember_desk_warning_from_live_payload():
     assert desk_warning() is None
     mod._remember_desk_warning({"fyers_totp_blocked": True, "fyers_totp_blocked_until": "10:30 IST"})
     assert "TOTP sign-in blocked until 10:30 IST" in (desk_warning() or "")
+    mod._remember_desk_warning(
+        {
+            "fyers_session_active": True,
+            "warning": (
+                "Live 5m bars ready for 1/102 names — background warmer running. "
+                "Signals appear as bars load."
+            ),
+        }
+    )
+    assert desk_warning() is None
+    mod._remember_desk_warning(
+        {
+            "warning": (
+                "FYERS session inactive — PDL warmer cannot fetch bars (session inactive). "
+                "Check Admin → FYERS (TOTP / Sign in now). "
+                "Live 5m bars ready for 0/102 names — background warmer running. "
+                "Signals appear as bars load."
+            )
+        }
+    )
+    assert desk_warning() is not None
+    assert "FYERS session inactive" in (desk_warning() or "")
+    assert "1/102" not in (desk_warning() or "")
+    assert "0/102" not in (desk_warning() or "")
 
 
 def test_desk_row_keeps_the_sweep_the_move_and_the_earlier_hit(db):

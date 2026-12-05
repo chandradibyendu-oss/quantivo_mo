@@ -201,6 +201,32 @@ def test_a_last_price_through_the_stop_is_not_an_entry():
     assert final.guide_label == "Final"
 
 
+def test_a_spent_call_stays_off_when_the_quote_drops():
+    from app.modules.progress.marks import clear_spent, quote_gate
+
+    clear_spent()
+    card = _card().model_copy(
+        update={
+            "guide": "entry",
+            "guide_label": "Entry 19 Oct 10:50",
+            "last_price": "115.00",
+            "quote_state": "ready",
+        }
+    )
+    try:
+        assert quote_gate(card).guide == "t1_trail"
+        dropped = card.model_copy(update={"last_price": None, "quote_state": "unavailable"})
+        again = quote_gate(dropped)
+        assert again.guide == "t1_trail"
+        assert again.executable is False
+        pulled_back = card.model_copy(update={"last_price": "105.00", "quote_state": "ready"})
+        assert quote_gate(pulled_back).guide == "entry"
+        missing = card.model_copy(update={"last_price": None, "quote_state": "unavailable"})
+        assert quote_gate(missing).guide == "entry"
+    finally:
+        clear_spent()
+
+
 def test_a_finished_mark_is_not_fetched_again(monkeypatch):
     from datetime import timedelta
 

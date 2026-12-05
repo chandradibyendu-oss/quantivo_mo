@@ -13,7 +13,7 @@ This directory is the architecture baseline for the rest of the build. Implement
 | [Domain model](DOMAIN_MODEL.md) | Entities, relationships, and the constraints that protect them |
 | [Data architecture](DATA_ARCHITECTURE.md) | Logical model, physical tables, column definitions, and where each row comes from |
 | [Decisions](DECISIONS.md) | Critical decisions, why they were taken, and what was rejected |
-| [Deployment](DEPLOYMENT.md) | Development, the Lightsail pilot, and the later India-scale network |
+| [Deployment](DEPLOYMENT.md) | Development, the Vultr pilot, and the later India-scale network |
 | [Implementation plan](../IMPLEMENTATION.md) | Phase 1 through Phase 5, what is done, and what is next |
 
 ## How to read the diagrams

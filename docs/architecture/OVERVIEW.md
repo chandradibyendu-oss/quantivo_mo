@@ -33,7 +33,7 @@ The HTTP edge authenticates the caller, validates the body, and stamps a correla
 
 Local development runs PostgreSQL in Docker, published on host port 5433. The API and the mobile app run on the host so reload stays simple. There is no Redis, queue, or API gateway in this stage. Webhook intake, notification delivery, and reconciliation will need a durable worker later. That worker is a process boundary, not a new service with its own database.
 
-The first production deployment is a Lightsail instance in Mumbai with a static egress IP for broker whitelisting. The later production network keeps that fixed-address idea on a NAT path and scales the API separately. Both are drawn in [DEPLOYMENT.md](DEPLOYMENT.md).
+The first production deployment is one Vultr instance in Delhi NCR. The API, PostgreSQL, the feed worker, and the broker gateway share that machine, and its static address is the broker whitelist. The later production network keeps that fixed-address idea on a NAT path and scales the API separately. Both are drawn in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ```mermaid
 flowchart LR

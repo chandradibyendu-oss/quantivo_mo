@@ -7,15 +7,28 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "plugins": [
       "expo-router",
       "expo-status-bar",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-updates",
+      "expo-web-browser"
     ],
+    "updates": {
+      "url": "https://u.expo.dev/REPLACE_AFTER_EAS_INIT",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.quantivo.mobile"
     },
     "android": {
+      "package": "com.quantivo.mobile",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#f4f1ea",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -27,6 +40,11 @@
     "web": {
       "bundler": "metro",
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "REPLACE_AFTER_EAS_INIT"
+      }
     }
   }
 }
