@@ -7,6 +7,13 @@ import { api, ApiRequestError } from "@/api";
 import { quoteTone } from "@/quote";
 import { shownTargets } from "@/targets";
 import { useAuth } from "@/auth";
+import {
+  eligibleFyersBuy,
+  FyersBuyChip,
+  FyersPlaceSheet,
+  type PlaceOrder,
+  useFyersBuyConfig,
+} from "@/fyersBuy";
 import { GuideMark, StarMark } from "@/guide";
 import { ChartMark } from "@/marks";
 import { hearCalls, SoundMark, toggleScannerMute, unlockSound, useSound } from "@/sound";
@@ -105,6 +112,8 @@ export default function SignalListScreen() {
   const heldRef = useRef<ScannerOut[]>([]);
   const sound = useSound();
   const [pins, setPins] = useState<Set<string>>(new Set());
+  const fyersBuy = useFyersBuyConfig();
+  const [placeOrder, setPlaceOrder] = useState<PlaceOrder | null>(null);
 
   const load = useCallback(async (nextView: "actionable" | "all", nextChannel: string) => {
     const seq = ++requestSeq.current;
@@ -426,6 +435,7 @@ export default function SignalListScreen() {
 
   return (
     <AppShell title={scanner?.name ?? "Home"} heading={scannerHeading}>
+      <FyersPlaceSheet order={placeOrder} onClose={() => setPlaceOrder(null)} />
       <FlatList
         style={{ flex: 1 }}
         data={rows}
@@ -435,6 +445,9 @@ export default function SignalListScreen() {
             signal={item}
             pinned={pins.has(`${item.exchange}:${item.symbol}`)}
             onPin={() => void togglePin(item)}
+            buyAppId={fyersBuy.config?.configured ? fyersBuy.config.buy_app_id : ""}
+            buyMode={fyersBuy.config?.mode ?? "connect"}
+            onBuyOpen={setPlaceOrder}
           />
         )}
         initialNumToRender={12}
@@ -638,9 +651,24 @@ function priceLine(signal: SignalCard): { label: string; price: string; color?: 
   };
 }
 
-function SignalRow({ signal, pinned, onPin }: { signal: SignalCard; pinned: boolean; onPin: () => void }) {
+function SignalRow({
+  signal,
+  pinned,
+  onPin,
+  buyAppId,
+  buyMode,
+  onBuyOpen,
+}: {
+  signal: SignalCard;
+  pinned: boolean;
+  onPin: () => void;
+  buyAppId: string;
+  buyMode: "connect" | "api";
+  onBuyOpen: (order: PlaceOrder) => void;
+}) {
   const sideColor = signal.side === "SELL" ? colors.sell : colors.buy;
   const traded = priceLine(signal);
+  const showBuy = Boolean(buyAppId) && eligibleFyersBuy(signal);
   return (
     <View style={[ui.call, { flexDirection: "row", alignItems: "flex-start" }]}>
       <Link href={`/signals/${signal.id}`} asChild>
@@ -717,6 +745,9 @@ function SignalRow({ signal, pinned, onPin }: { signal: SignalCard; pinned: bool
       ) : (
         <View style={ui.chartIcon} />
       )}
+      {showBuy ? (
+        <FyersBuyChip signal={signal} appId={buyAppId} mode={buyMode} onOpen={onBuyOpen} />
+      ) : null}
     </View>
   );
 }

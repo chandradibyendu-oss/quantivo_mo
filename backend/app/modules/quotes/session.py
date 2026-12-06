@@ -432,7 +432,7 @@ def _return_ok(value: str) -> bool:
         if parsed.netloc == "admin" and path in {"/", "/admin"}:
             return True
         return parsed.netloc == "" and path == "/admin"
-    if parsed.scheme == "exp":
+    if parsed.scheme in {"exp", "exps"}:
         return path == "/admin"
     if parsed.scheme in {"http", "https"} and parsed.hostname in {"localhost", "127.0.0.1"}:
         return path == "/admin"

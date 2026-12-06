@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Fyers Place</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 16px;
+      background: #f4f1ea;
+      color: #1c2430;
+    }
+    #status { font-size: 15px; line-height: 1.4; margin: 0 0 12px; color: #3a4450; }
+    #status.err { color: #8d2b2b; font-weight: 700; }
+    .ticket {
+      background: #fffdf8;
+      border: 1px solid #cfc6b6;
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+    .ticket-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-bottom: 1px solid #e7e0d2;
+    }
+    .side {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+    }
+    .side.buy { background: #e8f3ff; color: #1d4ed8; }
+    .side.sell { background: #fde8e8; color: #b91c1c; }
+    .instrument { font-size: 18px; font-weight: 800; }
+    .exchange { font-size: 13px; color: #626b78; font-weight: 600; margin-left: 6px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; }
+    .cell {
+      padding: 12px 14px;
+      border-bottom: 1px solid #eee8dc;
+      border-right: 1px solid #eee8dc;
+    }
+    .cell:nth-child(2n) { border-right: 0; }
+    .cell:nth-last-child(-n+2) { border-bottom: 0; }
+    .label {
+      display: block;
+      font-size: 12px;
+      color: #626b78;
+      font-weight: 600;
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .value { font-size: 17px; font-weight: 800; color: #1c2430; }
+    #place {
+      display: block;
+      width: 100%;
+      min-height: 52px;
+      border: 0;
+      border-radius: 12px;
+      color: #f7f4ee;
+      font-size: 18px;
+      font-weight: 800;
+    }
+    #place.buy { background: #0d5c48; }
+    #place.sell { background: #8d2b2b; }
+    #place:disabled { opacity: 0.5; }
+    .hint { margin-top: 10px; font-size: 13px; color: #626b78; line-height: 1.35; }
+  </style>
+</head>
+<body>
+  <p id="status">Loading Fyers…</p>
+  <div class="ticket" id="ticket" hidden>
+    <div class="ticket-head">
+      <span class="side" id="sideBadge">BUY</span>
+      <div>
+        <span class="instrument" id="name">—</span>
+        <span class="exchange" id="exch"></span>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="cell"><span class="label">Qty</span><span class="value" id="qty">—</span></div>
+      <div class="cell"><span class="label">Price</span><span class="value" id="px">—</span></div>
+      <div class="cell"><span class="label">LTP</span><span class="value" id="ltp">—</span></div>
+      <div class="cell"><span class="label">Type</span><span class="value" id="otype">—</span></div>
+      <div class="cell"><span class="label">Prod</span><span class="value" id="prod">—</span></div>
+      <div class="cell"><span class="label">Val</span><span class="value" id="val">DAY</span></div>
+    </div>
+  </div>
+  <button id="place" type="button" disabled>Place</button>
+  <p class="hint" id="hint"></p>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var appId = (params.get("app_id") || "").trim();
+      var symbol = (params.get("fyers_symbol") || "").trim();
+      var quantity = Number(params.get("quantity") || "0");
+      var orderType = (params.get("order_type") || "MARKET").toUpperCase();
+      var product = (params.get("product") || "INTRADAY").toUpperCase();
+      var price = Number(params.get("price") || "0");
+      var ltpRaw = (params.get("ltp") || "").trim();
+      var label = (params.get("label") || "").trim();
+      var side = (params.get("side") || "BUY").toUpperCase() === "SELL" ? "SELL" : "BUY";
+      var status = document.getElementById("status");
+      var place = document.getElementById("place");
+      var ticket = document.getElementById("ticket");
+      var hint = document.getElementById("hint");
+      var sideBadge = document.getElementById("sideBadge");
+
+      function post(payload) {
+        try {
+          if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+            window.ReactNativeWebView.postMessage(JSON.stringify(payload));
+          }
+        } catch (e) {}
+      }
+
+      function fail(message) {
+        status.className = "err";
+        status.textContent = message;
+        place.disabled = true;
+        post({ type: "fyers_place_error", message: message });
+      }
+
+      function parseSymbol(code) {
+        var m = /^([A-Z]+):([A-Z0-9&-]+?)(?:-(EQ|SM))?$/.exec(code);
+        if (!m) {
+          return { exchange: "", name: label || code };
+        }
+        return { exchange: m[1], name: label || m[2] };
+      }
+
+      if (!appId || !symbol || !(quantity >= 1)) {
+        fail("Missing order details. Close and try again.");
+        return;
+      }
+
+      var parsed = parseSymbol(symbol);
+      var isLimit = orderType === "LIMIT";
+      var prodLabel = product === "CNC" ? "CNC" : "MIS";
+      var typeLabel = isLimit ? "LIMIT" : "MARKET";
+      var priceLabel = isLimit && isFinite(price) && price > 0 ? String(price) : "0";
+      var ltpLabel = ltpRaw || "—";
+      var isSell = side === "SELL";
+
+      sideBadge.textContent = side;
+      sideBadge.className = "side " + (isSell ? "sell" : "buy");
+      place.className = isSell ? "sell" : "buy";
+      document.getElementById("name").textContent = parsed.name;
+      document.getElementById("exch").textContent = parsed.exchange;
+      document.getElementById("qty").textContent = String(quantity);
+      document.getElementById("px").textContent = priceLabel;
+      document.getElementById("ltp").textContent = ltpLabel;
+      document.getElementById("otype").textContent = typeLabel;
+      document.getElementById("prod").textContent = prodLabel;
+      ticket.hidden = false;
+
+      place.textContent = (isSell ? "Place Sell" : "Place Buy") + " · " + quantity + " · " + prodLabel;
+
+      var script = document.createElement("script");
+      script.src = "https://api-connect-docs.fyers.in/fyers-lib.js";
+      script.async = true;
+      script.onerror = function () {
+        fail("Fyers Place could not load. Check the network and try again.");
+      };
+      script.onload = function () {
+        if (!window.Fyers) {
+          fail("Fyers Place is not available in this sheet.");
+          return;
+        }
+        window.Fyers.ready(function () {
+          try {
+            var fyers = new window.Fyers(appId);
+            fyers.add({
+              symbol: symbol,
+              quantity: quantity,
+              order_type: isLimit ? "LIMIT" : "MARKET",
+              transaction_type: side,
+              product: product === "CNC" ? "CNC" : "INTRADAY",
+              disclosed_quantity: 0,
+              price: isLimit && isFinite(price) ? price : 0,
+              validity: "DAY",
+            });
+            fyers.link("#place");
+            place.disabled = false;
+            status.className = "";
+            status.textContent = isSell
+              ? "Review the sell ticket, then tap Place Sell. Confirm in Fyers if asked."
+              : "Review the buy ticket, then tap Place Buy. Confirm in Fyers if asked.";
+            hint.textContent = "Order fields above are set from the scanner. Fyers Place cannot edit them.";
+            post({ type: "fyers_place_ready", side: side });
+            place.addEventListener("click", function () {
+              post({ type: "fyers_place_opened", side: side });
+            });
+          } catch (e) {
+            fail("Fyers Place could not start.");
+          }
+        });
+      };
+      document.body.appendChild(script);
+    })();
+  </script>
+</body>
+</html>

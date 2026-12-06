@@ -1,12 +1,12 @@
 import { router, useFocusEffect } from "expo-router";
 import * as ExpoLinking from "expo-linking";
-import { useCallback, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { API_URL, api, ApiRequestError } from "@/api";
 import { useAuth } from "@/auth";
 import { backToAccount } from "@/back";
-import { FyersAuthSheet } from "@/fyersAuth";
+import { openFyersLogin } from "@/fyersAuth";
 import { AppShell } from "@/shell";
 import type {
   ChannelLookupOut,
@@ -14,6 +14,7 @@ import type {
   FeedKind,
   CallClocksOut,
   FeedOut,
+  FyersBuyConfigOut,
   FyersConfigOut,
   FyersConnectOut,
   KiteAppOut,
@@ -74,6 +75,9 @@ function optionsFor(draft: Draft): Record<string, string | number> {
   return body;
 }
 
+const FYERS_WAIT_MS = 120_000;
+const FYERS_POLL_MS = 2_000;
+
 export default function AdminScreen() {
   const { userId, ready } = useAuth();
   const [login, setLogin] = useState<TelegramLoginOut | null>(null);
@@ -100,8 +104,15 @@ export default function AdminScreen() {
   const [fyersError, setFyersError] = useState(false);
   const [fyersSaving, setFyersSaving] = useState(false);
   const [fyersRemove, setFyersRemove] = useState(false);
-  const [fyersAuthUrl, setFyersAuthUrl] = useState<string | null>(null);
-  const [fyersReturnTo, setFyersReturnTo] = useState("");
+  const [fyersWaiting, setFyersWaiting] = useState(false);
+  const fyersWaitingRef = useRef(false);
+  const fyersPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [fyersBuy, setFyersBuy] = useState<FyersBuyConfigOut | null>(null);
+  const [fyersBuyAppId, setFyersBuyAppId] = useState("");
+  const [fyersBuyMode, setFyersBuyMode] = useState<"connect" | "api">("connect");
+  const [fyersBuyNote, setFyersBuyNote] = useState<string | null>(null);
+  const [fyersBuyError, setFyersBuyError] = useState(false);
+  const [fyersBuySaving, setFyersBuySaving] = useState(false);
   const [kite, setKite] = useState<KiteAppOut | null>(null);
   const [kiteKey, setKiteKey] = useState("");
   const [kiteSecret, setKiteSecret] = useState("");
@@ -144,9 +155,10 @@ export default function AdminScreen() {
       router.replace("/signals");
       return;
     }
-    const [nextLogin, nextFyers, nextKite, nextClocks, nextFeeds, catalogue, nextOrders] = await Promise.all([
+    const [nextLogin, nextFyers, nextFyersBuy, nextKite, nextClocks, nextFeeds, catalogue, nextOrders] = await Promise.all([
       api<TelegramLoginOut>("/api/v1/admin/telegram-login"),
       api<FyersConfigOut>("/api/v1/admin/fyers"),
+      api<FyersBuyConfigOut>("/api/v1/admin/fyers-buy"),
       api<KiteAppOut>("/api/v1/admin/zerodha"),
       api<CallClocksOut>("/api/v1/admin/call-clocks"),
       api<FeedOut[]>("/api/v1/admin/source-channels"),
@@ -155,6 +167,9 @@ export default function AdminScreen() {
     ]);
     setLogin(nextLogin);
     applyFyers(nextFyers);
+    setFyersBuy(nextFyersBuy);
+    setFyersBuyAppId(nextFyersBuy.buy_app_id || "");
+    setFyersBuyMode(nextFyersBuy.mode);
     setKite(nextKite);
     setClocks(nextClocks);
     setIntradayMinutes(String(nextClocks.intraday_btst_minutes));
@@ -216,6 +231,15 @@ export default function AdminScreen() {
       };
     }, [load, ready, userId]),
   );
+
+  const stopFyersWait = useCallback(() => {
+    fyersWaitingRef.current = false;
+    setFyersWaiting(false);
+    if (fyersPollRef.current != null) {
+      clearInterval(fyersPollRef.current);
+      fyersPollRef.current = null;
+    }
+  }, []);
 
   async function removeOrder(order: AdminOrderRow) {
     setOrderBusy(true);
@@ -391,6 +415,40 @@ export default function AdminScreen() {
     setFyersTotp("");
   }
 
+  const refreshFyersStatus = useCallback(async () => {
+    const status = await api<FyersConfigOut>("/api/v1/admin/fyers");
+    setFyers(status);
+    setFyersAppId(status.app_id ?? "");
+    setFyersClient(status.client_id ?? "");
+    setFyersSecret("");
+    setFyersPin("");
+    setFyersTotp("");
+    if (status.connected) {
+      stopFyersWait();
+      setFyersError(false);
+      setFyersNote("Fyers is connected. The access token lasts until 6:30 AM IST.");
+    }
+    return status;
+  }, [stopFyersWait]);
+
+  useEffect(() => {
+    const onActive = () => {
+      if (!ready || !userId || !fyersWaitingRef.current) {
+        return;
+      }
+      void refreshFyersStatus().catch(() => undefined);
+    };
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") {
+        onActive();
+      }
+    });
+    return () => {
+      sub.remove();
+      stopFyersWait();
+    };
+  }, [ready, refreshFyersStatus, stopFyersWait, userId]);
+
   async function saveFyers() {
     setFyersSaving(true);
     setFyersNote(null);
@@ -539,6 +597,7 @@ export default function AdminScreen() {
     setFyersSaving(true);
     setFyersNote(null);
     setFyersRemove(false);
+    stopFyersWait();
     const returnTo =
       Platform.OS === "web" && typeof window !== "undefined"
         ? `${window.location.origin}/admin`
@@ -552,11 +611,39 @@ export default function AdminScreen() {
         window.location.assign(started.url);
         return;
       }
-      setFyersReturnTo(returnTo);
-      setFyersAuthUrl(started.url);
+      // Fyers login SPA fails inside RN WebView ("We couldn't connect"). Use the
+      // system browser / Custom Tabs, then poll like Zerodha Broker sign-in.
+      fyersWaitingRef.current = true;
+      setFyersWaiting(true);
       setFyersError(false);
-      setFyersNote("Complete Fyers sign-in in the sheet. It stays inside Quantivo.");
+      setFyersNote("Complete Fyers sign-in in the browser, then return here.");
+      const outcome = await openFyersLogin(started.url, returnTo);
+      if (outcome === "dismiss") {
+        stopFyersWait();
+        setFyersNote("Fyers sign-in was closed before it finished. Tap Sign in again if needed.");
+        return;
+      }
+      const startedAt = Date.now();
+      if (fyersPollRef.current != null) {
+        clearInterval(fyersPollRef.current);
+      }
+      fyersPollRef.current = setInterval(() => {
+        if (!fyersWaitingRef.current) {
+          return;
+        }
+        if (Date.now() - startedAt > FYERS_WAIT_MS) {
+          stopFyersWait();
+          setFyersError(true);
+          setFyersNote("Fyers did not finish signing in. Close the browser and try again.");
+          return;
+        }
+        void refreshFyersStatus().catch(() => undefined);
+      }, FYERS_POLL_MS);
+      if (outcome === "success") {
+        await refreshFyersStatus();
+      }
     } catch (caught) {
+      stopFyersWait();
       setFyersError(true);
       setFyersNote(caught instanceof ApiRequestError ? caught.message : "Fyers could not be opened.");
     } finally {
@@ -564,25 +651,28 @@ export default function AdminScreen() {
     }
   }
 
-  async function finishFyersAuth() {
-    setFyersAuthUrl(null);
-    setFyersSaving(true);
+  async function saveFyersBuy() {
+    setFyersBuySaving(true);
+    setFyersBuyNote(null);
     try {
-      applyFyers(await api<FyersConfigOut>("/api/v1/admin/fyers"));
-      setFyersError(false);
-      setFyersNote("Fyers is connected. The access token lasts until 6:30 AM IST.");
+      const saved = await api<FyersBuyConfigOut>("/api/v1/admin/fyers-buy", {
+        method: "PUT",
+        body: JSON.stringify({
+          buy_app_id: fyersBuyAppId.trim(),
+          mode: fyersBuyMode,
+        }),
+      });
+      setFyersBuy(saved);
+      setFyersBuyAppId(saved.buy_app_id || "");
+      setFyersBuyMode(saved.mode);
+      setFyersBuyError(false);
+      setFyersBuyNote(saved.detail || "Saved.");
     } catch (caught) {
-      setFyersError(true);
-      setFyersNote(caught instanceof ApiRequestError ? caught.message : "Fyers sign-in finished, but status could not be refreshed.");
+      setFyersBuyError(true);
+      setFyersBuyNote(caught instanceof ApiRequestError ? caught.message : "Fyers Buy could not be saved.");
     } finally {
-      setFyersSaving(false);
+      setFyersBuySaving(false);
     }
-  }
-
-  function closeFyersAuth() {
-    setFyersAuthUrl(null);
-    setFyersError(false);
-    setFyersNote("Fyers sign-in was closed before it finished. Tap Sign in again if needed.");
   }
 
   async function disconnectFyers() {
@@ -713,12 +803,6 @@ export default function AdminScreen() {
 
   return (
     <AppShell title="Admin" onBack={backToAccount}>
-      <FyersAuthSheet
-        url={fyersAuthUrl}
-        returnTo={fyersReturnTo}
-        onClose={closeFyersAuth}
-        onDone={() => void finishFyersAuth()}
-      />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 28 }}>
         <Text style={ui.lead}>
           A provider can have more than one scanner. Each scanner has its own channels. One Telegram login is shared by every Telegram channel.
@@ -993,8 +1077,14 @@ export default function AdminScreen() {
                 </Pressable>
               ) : null}
               {fyers?.app_saved && !fyers.connected ? (
-                <Pressable style={ui.primary} disabled={fyersSaving} onPress={() => void signInFyers()}>
-                  <Text style={ui.primaryText}>{fyersSaving ? "Opening…" : "Sign in on Fyers"}</Text>
+                <Pressable
+                  style={ui.primary}
+                  disabled={fyersSaving || fyersWaiting}
+                  onPress={() => void signInFyers()}
+                >
+                  <Text style={ui.primaryText}>
+                    {fyersSaving ? "Opening…" : fyersWaiting ? "Waiting for Fyers…" : "Sign in on Fyers"}
+                  </Text>
                 </Pressable>
               ) : null}
               {fyers?.app_saved ? (
@@ -1006,6 +1096,58 @@ export default function AdminScreen() {
           )}
           {fyersNote ? (
             <Text style={[ui.meta, { color: fyersError ? colors.danger : colors.accent, marginTop: 12 }]}>{fyersNote}</Text>
+          ) : null}
+        </View>
+        <View style={ui.card}>
+          <Text style={ui.rowTitle}>Fyers Buy (API Connect)</Text>
+          <Text style={ui.meta}>
+            {fyersBuy?.configured ? `Configured · mode ${fyersBuy.mode}` : "Not set"}
+          </Text>
+          <Text style={ui.meta}>{fyersBuy?.detail}</Text>
+          <Text style={[ui.meta, { marginTop: 8 }]}>
+            Public Buy App ID for scanner Place chips. Separate from quote login above. Desk uses GXPPOKCTQH-100 (QuantivoAI). Algo Trading App is for a later server place path — not required here.
+          </Text>
+          <Text style={ui.label}>Buy App ID</Text>
+          <TextInput
+            style={ui.input}
+            value={fyersBuyAppId}
+            onChangeText={(value) => {
+              setFyersBuyAppId(value);
+              setFyersBuyNote(null);
+            }}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            placeholder="GXPPOKCTQH-100"
+            placeholderTextColor={colors.muted}
+          />
+          <Text style={ui.label}>Execution mode</Text>
+          <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+            <Pressable
+              style={[ui.primary, fyersBuyMode !== "connect" ? { opacity: 0.45 } : null, { flex: 1 }]}
+              onPress={() => {
+                setFyersBuyMode("connect");
+                setFyersBuyNote(null);
+              }}
+            >
+              <Text style={ui.primaryText}>connect</Text>
+            </Pressable>
+            <Pressable
+              style={[ui.ghost, fyersBuyMode === "api" ? { borderWidth: 1, borderColor: colors.accent } : null, { flex: 1, marginTop: 0 }]}
+              onPress={() => {
+                setFyersBuyMode("api");
+                setFyersBuyNote(null);
+              }}
+            >
+              <Text style={ui.ghostText}>api (later)</Text>
+            </Pressable>
+          </View>
+          <Pressable style={ui.primary} disabled={fyersBuySaving} onPress={() => void saveFyersBuy()}>
+            <Text style={ui.primaryText}>{fyersBuySaving ? "Saving…" : "Save Fyers Buy"}</Text>
+          </Pressable>
+          {fyersBuyNote ? (
+            <Text style={[ui.meta, { color: fyersBuyError ? colors.danger : colors.accent, marginTop: 12 }]}>
+              {fyersBuyNote}
+            </Text>
           ) : null}
         </View>
         <View style={ui.card}>

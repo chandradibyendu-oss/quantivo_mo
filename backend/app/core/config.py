@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     fyers_access_until: str = ""
     fyers_refresh_until: str = ""
     fyers_redirect_uri: str = ""
+    # Public API Connect Buy App ID (Place window). Separate from quote FYERS_APP_ID.
+    fyers_buy_app_id: str = ""
+    # connect = Fyers Place in-app (active). api = server place (reserved, not implemented).
+    fyers_execution_mode: Literal["connect", "api"] = "connect"
     kite_api_key: str = ""
     kite_api_secret: str = ""
     kite_redirect_uri: str = ""

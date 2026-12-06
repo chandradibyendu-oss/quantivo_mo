@@ -253,6 +253,13 @@ export type FyersConfigOut = {
   detail: string;
 };
 
+export type FyersBuyConfigOut = {
+  buy_app_id: string;
+  mode: "connect" | "api";
+  configured: boolean;
+  detail: string;
+};
+
 export type QuantivoDeskOut = {
   ops_base_url: string;
   session_active: boolean;

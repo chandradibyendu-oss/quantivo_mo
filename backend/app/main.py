@@ -14,6 +14,7 @@ from app.core.deps import Db
 from app.core.errors import AppError
 from app.core.logging import configure_logging
 from app.modules.brokers.router import router as brokers_router
+from app.modules.execution.router import router as execution_router
 from app.modules.feeds.router import router as feeds_router
 from app.modules.identity.router import router as identity_router
 from app.modules.orders.router import router as orders_router
@@ -74,6 +75,7 @@ def create_app() -> FastAPI:
     app.include_router(brokers_router)
     app.include_router(orders_router)
     app.include_router(quotes_router)
+    app.include_router(execution_router)
     app.include_router(feeds_router)
     app.include_router(watchlist_router)
 

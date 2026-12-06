@@ -402,9 +402,9 @@ The home row is All, then each source channel by its display name. All is the ca
 
 **Context.** Fyers ends an access token at 6:30 AM IST. The refresh-token API now returns code -16 because SEBI requires a daily two-factor login. An admin cannot open the Fyers page every morning.
 
-**Decision.** Admin saves the Fyers client id and the external TOTP key once, beside the PIN. After 6:30 AM the server creates the TOTP code, completes the Fyers login, and stores the new access token in the environment file. The key is not written to a table, a log, or an audit payload. A browser sign-in remains when that key is absent. A refused login is not retried for 15 minutes. Until that login succeeds, quotes and one-minute history are not sent, so a dead token cannot use up the Fyers allowance.
+**Decision.** Admin saves the Fyers client id and the external TOTP key once, beside the PIN. After 6:30 AM the server creates the TOTP code, completes the Fyers login, and stores the new access token in the environment file. The key is not written to a table, a log, or an audit payload. A browser sign-in remains when that key is absent. On the phone, that fallback opens Fyers OAuth in the system browser / Custom Tabs (same pattern as Zerodha), not an in-app WebView — Fyers' login SPA often shows "We couldn't connect" inside React Native WebView. Admin polls until the quote session is connected. Scanner Buy Place stays an in-app WebView (ADR-041). A refused login is not retried for 15 minutes. Until that login succeeds, quotes and one-minute history are not sent, so a dead token cannot use up the Fyers allowance.
 
-**Rejected.** Calling the disabled refresh-token API every morning. Asking an admin to sign in by hand after every 6:30 AM. Putting the TOTP key in Postgres.
+**Rejected.** Calling the disabled refresh-token API every morning. Asking an admin to sign in by hand after every 6:30 AM. Putting the TOTP key in Postgres. Keeping quote OAuth inside an RN WebView after Fyers' SPA failed there.
 
 ## ADR-031 — A Zerodha session is the trader's Kite login, and it ends at 6:00 AM IST
 
@@ -525,4 +525,16 @@ The home row is All, then each source channel by its display name. All is the ca
 **Consequences.** The light follows the server's Fyers session, the data socket, and the latest quote. It does not open a socket on the phone. A closed market stays green and says Last. A lost Zerodha session says margin is not live. A stopped scanner reader says new calls are not coming in, and names Q Scanner when that feed cannot be read. A feed that answers with no new calls does not add a line. The line stays until the adapter recovers. It is not a dismissible tip.
 
 **Rejected.** A red light after the close. A banner because Zerodha was never signed in. A permanent status screen. Opening the Fyers socket from the phone.
+
+## ADR-041 — Scanner Buy uses Fyers API Connect Place first
+
+**Status:** Accepted.
+
+**Context.** Desk Quantivo_AI Buy chips open Fyers API Connect Place with a public App ID; Quantivo does not place. Mobile already stores Zerodha intents behind a live-trading gate that stays off. Traders want a Buy control on the scanner list itself, without leaving the app for Chrome, and may later want a server Fyers trading API (Algo Trading App) as primary or fallback.
+
+**Decision.** Active mobile Fyers buy path is **Option 2**: a vertical Buy chip on eligible BUY equity scanner rows opens Fyers Place inside an in-app WebView (`fyers-lib.js` bridge). Admin stores a public `FYERS_BUY_APP_ID` separate from QuantivoMo quote credentials, and `FYERS_EXECUTION_MODE` of `connect` (default) or `api`. Mode `api` is reserved and not implemented; the UI can switch later. LIVE_TRADING stays false; no gateway place. The Fyers dashboard **Algo Trading App** (Trading type) is documented for a future Option 1 path and is not required for Connect Place.
+
+**Consequences.** Phone Buy matches the desk confirm-in-Fyers model. Quote login and Buy App ID stay separate. A later ADR is required before server-side Fyers place or enabling live trading.
+
+**Rejected.** Using the quote App ID for Place. Opening Place in the system browser. Flipping LIVE_TRADING for Connect. Building Option 1 in the same change.
 

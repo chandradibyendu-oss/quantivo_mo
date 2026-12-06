@@ -1,113 +1,32 @@
-import { useEffect, useRef } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import { WebView } from "react-native-webview";
+import * as WebBrowser from "expo-web-browser";
+import { Linking } from "react-native";
 
-import { colors } from "@/ui";
+WebBrowser.maybeCompleteAuthSession();
 
-type Props = {
-  url: string | null;
-  returnTo: string;
-  onClose: () => void;
-  onDone: () => void;
-};
+export type FyersAuthResult = "success" | "dismiss" | "opened";
 
-function authFinished(nextUrl: string, returnTo: string): boolean {
-  const target = nextUrl.trim();
+/**
+ * Open Fyers quote OAuth outside the RN WebView.
+ * Their login SPA often shows "We couldn't connect" inside WebView; Chrome Custom Tabs /
+ * the system browser work. Same idea as Zerodha Broker sign-in.
+ */
+export async function openFyersLogin(authUrl: string, returnTo: string): Promise<FyersAuthResult> {
+  const target = authUrl.trim();
+  const back = returnTo.trim();
   if (!target) {
-    return false;
+    throw new Error("Fyers sign-in URL is missing.");
   }
-  if (returnTo && (target === returnTo || target.startsWith(`${returnTo}?`) || target.startsWith(`${returnTo}#`))) {
-    return true;
-  }
-  if (target.startsWith("quantivo://") || target.startsWith("exp://") || target.startsWith("exps://")) {
-    return true;
-  }
-  return false;
-}
-
-export function FyersAuthSheet({ url, returnTo, onClose, onDone }: Props) {
-  const settled = useRef(false);
-
-  useEffect(() => {
-    settled.current = false;
-  }, [url]);
-
-  if (!url) {
-    return null;
-  }
-
-  function complete() {
-    if (settled.current) {
-      return;
+  try {
+    const result = await WebBrowser.openAuthSessionAsync(target, back || undefined);
+    if (result.type === "success") {
+      return "success";
     }
-    settled.current = true;
-    onDone();
+    if (result.type === "cancel" || result.type === "dismiss") {
+      return "dismiss";
+    }
+  } catch {
+    // Fall through to a plain browser open.
   }
-
-  return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={styles.shell}>
-        <View style={styles.bar}>
-          <Text style={styles.title}>Fyers sign-in</Text>
-          <Pressable onPress={onClose} hitSlop={12}>
-            <Text style={styles.close}>Close</Text>
-          </Pressable>
-        </View>
-        <WebView
-          source={{ uri: url }}
-          style={styles.web}
-          incognito
-          sharedCookiesEnabled={false}
-          thirdPartyCookiesEnabled
-          setSupportMultipleWindows={false}
-          startInLoadingState
-          onShouldStartLoadWithRequest={(request) => {
-            if (!authFinished(request.url, returnTo)) {
-              return true;
-            }
-            complete();
-            return false;
-          }}
-          onNavigationStateChange={(nav) => {
-            if (authFinished(nav.url, returnTo)) {
-              complete();
-            }
-          }}
-        />
-      </View>
-    </Modal>
-  );
+  await Linking.openURL(target);
+  return "opened";
 }
-
-const styles = StyleSheet.create({
-  shell: {
-    flex: 1,
-    backgroundColor: colors.paper,
-  },
-  bar: {
-    minHeight: 52,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: colors.card,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: colors.ink,
-  },
-  close: {
-    fontSize: 17,
-    fontWeight: "700",
-    color: colors.accent,
-  },
-  web: {
-    flex: 1,
-    backgroundColor: colors.card,
-  },
-});
