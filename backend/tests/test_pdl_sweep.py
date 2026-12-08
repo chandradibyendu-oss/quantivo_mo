@@ -147,8 +147,26 @@ def test_remember_desk_warning_from_live_payload():
     assert "TOTP sign-in blocked" in desk_warning()
     mod._remember_desk_warning({"fyers_session_active": True, "warning": None})
     assert desk_warning() is None
-    mod._remember_desk_warning({"fyers_totp_blocked": True, "fyers_totp_blocked_until": "10:30 IST"})
+    # TOTP renew blocked while session is still active is not a desk outage.
+    mod._remember_desk_warning(
+        {
+            "fyers_totp_blocked": True,
+            "fyers_totp_blocked_until": "10:30 IST",
+            "fyers_session_active": True,
+            "warning": None,
+        }
+    )
+    assert desk_warning() is None
+    mod._remember_desk_warning(
+        {
+            "fyers_totp_blocked": True,
+            "fyers_totp_blocked_until": "10:30 IST",
+            "fyers_session_active": False,
+            "warning": None,
+        }
+    )
     assert "TOTP sign-in blocked until 10:30 IST" in (desk_warning() or "")
+    assert "no valid session" in (desk_warning() or "")
     mod._remember_desk_warning(
         {
             "fyers_session_active": True,

@@ -119,10 +119,12 @@ def _remember_desk_warning(payload: dict) -> None:
         if auth:
             _DESK_WARNING = auth
             return
-    if payload.get("fyers_totp_blocked"):
+    # TOTP renew blocked while the access token is still valid is not a warmer outage.
+    if payload.get("fyers_totp_blocked") and payload.get("fyers_session_active") is False:
         until = payload.get("fyers_totp_blocked_until") or "later"
         _DESK_WARNING = (
-            f"FYERS TOTP sign-in blocked until {until} — the PDL warmer cannot refresh 5m bars."
+            f"FYERS TOTP sign-in blocked until {until} — no valid session, so the PDL warmer "
+            "cannot refresh 5m bars."
         )
         return
     if payload.get("fyers_session_active") is False:
