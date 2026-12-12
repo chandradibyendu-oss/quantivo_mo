@@ -18,7 +18,8 @@ import { GuideMark, StarMark } from "@/guide";
 import { ChartMark } from "@/marks";
 import { hearCalls, SoundMark, toggleScannerMute, unlockSound, useSound } from "@/sound";
 import { AppShell } from "@/shell";
-import type { ScannerOut, SignalCard, SignalListOut, TraderChannel, WatchPin } from "@/types";
+import { ErrorWithSignIn } from "@/signInLink";
+import type { BuyBroker, ScannerOut, SignalCard, SignalListOut, TraderChannel, WatchPin } from "@/types";
 import { colors, ui } from "@/ui";
 
 function ageLabel(publishedAt: string): string {
@@ -447,6 +448,7 @@ export default function SignalListScreen() {
             onPin={() => void togglePin(item)}
             buyAppId={fyersBuy.config?.configured ? fyersBuy.config.buy_app_id : ""}
             buyMode={fyersBuy.config?.mode ?? "connect"}
+            buyBroker={fyersBuy.config?.broker}
             onBuyOpen={setPlaceOrder}
           />
         )}
@@ -466,7 +468,7 @@ export default function SignalListScreen() {
           <View>
             {!scanner ? <Text style={ui.meta}>Loading the catalogue</Text> : null}
             {feedNotice(feed?.feed_mode) ? <Text style={ui.meta}>{feedNotice(feed?.feed_mode)}</Text> : null}
-            {error ? <Text style={ui.error}>{error}</Text> : null}
+            {error ? <ErrorWithSignIn message={error} /> : null}
             {needsActivation ? (
               <View style={ui.card}>
                 <Text style={ui.rowTitle}>{scanner.name}</Text>
@@ -638,6 +640,11 @@ function quoted(signal: SignalCard): boolean {
   return signal.segment === "equity" && signal.guide !== "no_symbol";
 }
 
+/** Q Scanner / PDL Sweep rows — cap · horizon · Equity is the same on almost every name. */
+function isPdlCall(signal: SignalCard): boolean {
+  return signal.scanner_name === "Q Scanner" || Boolean(signal.sweep_time);
+}
+
 function priceLine(signal: SignalCard): { label: string; price: string; color?: string; change: string } | null {
   if (!quoted(signal)) {
     return null;
@@ -651,12 +658,21 @@ function priceLine(signal: SignalCard): { label: string; price: string; color?: 
   };
 }
 
+function finalTargetRr(signal: SignalCard): string | null {
+  const targets = signal.provider_values.targets;
+  if (targets.length === 0) {
+    return null;
+  }
+  return targets[targets.length - 1]?.risk_reward ?? null;
+}
+
 function SignalRow({
   signal,
   pinned,
   onPin,
   buyAppId,
   buyMode,
+  buyBroker,
   onBuyOpen,
 }: {
   signal: SignalCard;
@@ -664,20 +680,46 @@ function SignalRow({
   onPin: () => void;
   buyAppId: string;
   buyMode: "connect" | "api";
+  buyBroker?: BuyBroker;
   onBuyOpen: (order: PlaceOrder) => void;
 }) {
   const sideColor = signal.side === "SELL" ? colors.sell : colors.buy;
   const traded = priceLine(signal);
   const showBuy = Boolean(buyAppId) && eligibleFyersBuy(signal);
+  const pdl = isPdlCall(signal);
+  // Kept for non-PDL rows. On PDL almost every name shares Large cap · Intraday · Equity.
+  const contextLine = [
+    signal.cap_label,
+    signal.horizon_raw,
+    signal.channel_name,
+  ]
+    .filter((part): part is string => Boolean(part && String(part).trim()))
+    .join(" · ");
+  const shown = shownTargets(signal.provider_values.targets);
+  const stopText = signal.provider_values.stop_loss ?? "Waiting";
+  const stopSuffix = signal.provider_values.note?.includes("Estimated stop.") ? " est" : "";
+  const levels =
+    shown.length === 0
+      ? `Trg ${signal.provider_values.trigger_price} · SL ${stopText}${stopSuffix} · Waiting`
+      : `Trg ${signal.provider_values.trigger_price} · SL ${stopText}${stopSuffix}${shown
+          .map((target) => ` · ${target.label} ${target.price}`)
+          .join("")}`;
+  const finalRr = finalTargetRr(signal);
   return (
     <View style={[ui.call, { flexDirection: "row", alignItems: "flex-start" }]}>
       <Link href={`/signals/${signal.id}`} asChild>
         <Pressable style={{ flex: 1, cursor: "pointer" }}>
           <View style={ui.callTop}>
-            <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-              <Text style={[ui.symbol, { flexShrink: 0, maxWidth: "100%" }]}>{signal.symbol}</Text>
-              <Text style={[ui.side, { color: sideColor, flexShrink: 0 }]}>{signal.side}</Text>
-              <GuideMark code={signal.guide} label={signal.guide_label} hint={signal.guide_hint} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "nowrap" }}>
+                <Text style={ui.symbol} numberOfLines={1}>
+                  {signal.symbol}
+                </Text>
+                <Text style={[ui.side, { color: sideColor, flexShrink: 0 }]}>{signal.side}</Text>
+              </View>
+              <View style={{ marginTop: 4, alignSelf: "flex-start" }}>
+                <GuideMark code={signal.guide} label={signal.guide_label} hint={signal.guide_hint} />
+              </View>
             </View>
             <View style={ui.qtyCol}>
               <Text style={ui.qty}>{signal.suggested_quantity ?? "—"}</Text>
@@ -694,35 +736,25 @@ function SignalRow({
             </View>
           ) : null}
           <Text style={ui.callMeta}>
-            {signal.cap_label ? `${signal.cap_label} · ` : ""}
-            {signal.horizon_raw} · {signal.channel_name} · {ageLabel(signal.published_at)}
+            {!pdl && contextLine ? `${contextLine} · ` : null}
+            {ageLabel(signal.published_at)}
             {signal.sweep_time ? ` · Sweep ${signal.sweep_time}` : ""}
             {signal.earlier_hit_label ? ` · ${signal.earlier_hit_label}` : ""}
           </Text>
-          <Text style={ui.callPrice}>
-            {traded ? (
-              <Text>
-                {traded.label}{" "}
-                <Text style={{ fontWeight: "700", color: traded.color }}>
-                  {traded.price}
-                  {traded.change}
-                </Text>
-                {signal.from_entry_percent ? ` · from entry ${signal.from_entry_percent}%` : ""}
-                {" · "}
+          {traded ? (
+            <Text style={ui.callPrice}>
+              {traded.label}{" "}
+              <Text style={{ fontWeight: "700", color: traded.color }}>
+                {traded.price}
+                {traded.change}
               </Text>
-            ) : null}
-            Trigger {signal.provider_values.trigger_price} · Stop{" "}
-            {signal.provider_values.stop_loss ?? "Waiting"}
-            {signal.provider_values.note?.includes("Estimated stop.") ? " estimated" : ""}
-            {signal.provider_values.targets.length === 0
-              ? " · Waiting"
-              : shownTargets(signal.provider_values.targets)
-                  .map((target) => ` · ${target.label} ${target.price}`)
-                  .join("")}
+              {signal.from_entry_percent ? ` · from entry ${signal.from_entry_percent}%` : ""}
+            </Text>
+          ) : null}
+          <Text style={ui.callPrice}>
+            {levels}
             {signal.target_gain_percent ? ` · gain ${signal.target_gain_percent}%` : ""}
-            {signal.provider_values.targets[0]?.risk_reward
-              ? ` · T1 RR ${signal.provider_values.targets[0].risk_reward}`
-              : ""}
+            {finalRr ? ` · RR ${finalRr}` : ""}
           </Text>
         </Pressable>
       </Link>
@@ -746,7 +778,7 @@ function SignalRow({
         <View style={ui.chartIcon} />
       )}
       {showBuy ? (
-        <FyersBuyChip signal={signal} appId={buyAppId} mode={buyMode} onOpen={onBuyOpen} />
+        <FyersBuyChip signal={signal} appId={buyAppId} mode={buyMode} broker={buyBroker} onOpen={onBuyOpen} />
       ) : null}
     </View>
   );

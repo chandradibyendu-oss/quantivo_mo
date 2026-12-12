@@ -126,7 +126,7 @@ def test_desk_target_hit_is_a_closed_mark_not_buy():
     assert early is not None
     assert early[0] == "final"
     assert early[0] in CLOSED_MARKS
-    assert early[1] == "Final 1.5R 10:45"
+    assert early[1] == "T1 done 10:45"
     # Prefer board 1.75R when both are present.
     both = outcome_guide(
         "ICICI\ntarget_hit=2026-12-04 10:10\ntarget_15_hit=2026-12-04 10:05",

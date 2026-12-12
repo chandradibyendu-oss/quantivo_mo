@@ -8,7 +8,9 @@ import { useAuth } from "@/auth";
 import { backToAccount } from "@/back";
 import { openFyersLogin } from "@/fyersAuth";
 import { AppShell } from "@/shell";
+import { ErrorWithSignIn } from "@/signInLink";
 import type {
+  BuyBroker,
   ChannelLookupOut,
   ChannelMatch,
   FeedKind,
@@ -110,6 +112,8 @@ export default function AdminScreen() {
   const [fyersBuy, setFyersBuy] = useState<FyersBuyConfigOut | null>(null);
   const [fyersBuyAppId, setFyersBuyAppId] = useState("");
   const [fyersBuyMode, setFyersBuyMode] = useState<"connect" | "api">("connect");
+  const [buyBroker, setBuyBroker] = useState<BuyBroker>("fyers_connect");
+  const [kitePublisherKey, setKitePublisherKey] = useState("");
   const [fyersBuyNote, setFyersBuyNote] = useState<string | null>(null);
   const [fyersBuyError, setFyersBuyError] = useState(false);
   const [fyersBuySaving, setFyersBuySaving] = useState(false);
@@ -168,8 +172,12 @@ export default function AdminScreen() {
     setLogin(nextLogin);
     applyFyers(nextFyers);
     setFyersBuy(nextFyersBuy);
-    setFyersBuyAppId(nextFyersBuy.buy_app_id || "");
+    setFyersBuyAppId(nextFyersBuy.fyers_buy_app_id ?? nextFyersBuy.buy_app_id ?? "");
     setFyersBuyMode(nextFyersBuy.mode);
+    setBuyBroker(nextFyersBuy.broker ?? (nextFyersBuy.mode === "api" ? "fyers_api" : "fyers_connect"));
+    setKitePublisherKey(
+      nextFyersBuy.kite_key_from_trading_app ? "" : (nextFyersBuy.kite_publisher_api_key ?? ""),
+    );
     setKite(nextKite);
     setClocks(nextClocks);
     setIntradayMinutes(String(nextClocks.intraday_btst_minutes));
@@ -654,22 +662,30 @@ export default function AdminScreen() {
   async function saveFyersBuy() {
     setFyersBuySaving(true);
     setFyersBuyNote(null);
+    const derivedMode: "connect" | "api" =
+      buyBroker === "fyers_api" || buyBroker === "kite_api" ? "api" : "connect";
     try {
       const saved = await api<FyersBuyConfigOut>("/api/v1/admin/fyers-buy", {
         method: "PUT",
         body: JSON.stringify({
           buy_app_id: fyersBuyAppId.trim(),
-          mode: fyersBuyMode,
+          mode: derivedMode,
+          broker: buyBroker,
+          kite_publisher_api_key: kitePublisherKey.trim(),
         }),
       });
       setFyersBuy(saved);
-      setFyersBuyAppId(saved.buy_app_id || "");
+      setFyersBuyAppId(saved.fyers_buy_app_id ?? saved.buy_app_id ?? "");
       setFyersBuyMode(saved.mode);
+      setBuyBroker(saved.broker ?? buyBroker);
+      setKitePublisherKey(
+        saved.kite_key_from_trading_app ? "" : (saved.kite_publisher_api_key ?? ""),
+      );
       setFyersBuyError(false);
       setFyersBuyNote(saved.detail || "Saved.");
     } catch (caught) {
       setFyersBuyError(true);
-      setFyersBuyNote(caught instanceof ApiRequestError ? caught.message : "Fyers Buy could not be saved.");
+      setFyersBuyNote(caught instanceof ApiRequestError ? caught.message : "Buy config could not be saved.");
     } finally {
       setFyersBuySaving(false);
     }
@@ -807,7 +823,7 @@ export default function AdminScreen() {
         <Text style={ui.lead}>
           A provider can have more than one scanner. Each scanner has its own channels. One Telegram login is shared by every Telegram channel.
         </Text>
-        {error ? <Text style={ui.error}>{error}</Text> : null}
+        {error ? <ErrorWithSignIn message={error} /> : null}
         <Text style={ui.section}>Global</Text>
         <View style={ui.card}>
           <Text style={ui.rowTitle}>Telegram login</Text>
@@ -1099,50 +1115,92 @@ export default function AdminScreen() {
           ) : null}
         </View>
         <View style={ui.card}>
-          <Text style={ui.rowTitle}>Fyers Buy (API Connect)</Text>
+          <Text style={ui.rowTitle}>Buy execution (one active)</Text>
           <Text style={ui.meta}>
-            {fyersBuy?.configured ? `Configured · mode ${fyersBuy.mode}` : "Not set"}
+            {fyersBuy?.configured
+              ? fyersBuy.broker === "kite_publisher"
+                ? "Active · Zerodha Kite Publisher"
+                : "Active · Fyers Connect"
+              : fyersBuy?.broker === "kite_api"
+                ? "Inactive · Zerodha API (later)"
+                : fyersBuy?.broker === "fyers_api"
+                  ? "Inactive · Fyers API (later)"
+                  : "Not set"}
           </Text>
           <Text style={ui.meta}>{fyersBuy?.detail}</Text>
-          <Text style={[ui.meta, { marginTop: 8 }]}>
-            Public Buy App ID for scanner Place chips. Separate from quote login above. Desk uses GXPPOKCTQH-100 (QuantivoAI). Algo Trading App is for a later server place path — not required here.
-          </Text>
-          <Text style={ui.label}>Buy App ID</Text>
-          <TextInput
-            style={ui.input}
-            value={fyersBuyAppId}
-            onChangeText={(value) => {
-              setFyersBuyAppId(value);
-              setFyersBuyNote(null);
-            }}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            placeholder="GXPPOKCTQH-100"
-            placeholderTextColor={colors.muted}
-          />
-          <Text style={ui.label}>Execution mode</Text>
-          <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
-            <Pressable
-              style={[ui.primary, fyersBuyMode !== "connect" ? { opacity: 0.45 } : null, { flex: 1 }]}
-              onPress={() => {
-                setFyersBuyMode("connect");
-                setFyersBuyNote(null);
-              }}
-            >
-              <Text style={ui.primaryText}>connect</Text>
-            </Pressable>
-            <Pressable
-              style={[ui.ghost, fyersBuyMode === "api" ? { borderWidth: 1, borderColor: colors.accent } : null, { flex: 1, marginTop: 0 }]}
-              onPress={() => {
-                setFyersBuyMode("api");
-                setFyersBuyNote(null);
-              }}
-            >
-              <Text style={ui.ghostText}>api (later)</Text>
-            </Pressable>
+          <Text style={[ui.label, { marginTop: 10 }]}>Active Buy option</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+            {(
+              [
+                { id: "kite_publisher", label: "Zerodha Kite Publisher" },
+                { id: "fyers_connect", label: "Fyers Connect" },
+                { id: "kite_api", label: "Zerodha API (later)" },
+                { id: "fyers_api", label: "Fyers API (later)" },
+              ] as { id: BuyBroker; label: string }[]
+            ).map((opt) => {
+              const selected = buyBroker === opt.id;
+              return (
+                <Pressable
+                  key={opt.id}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  style={[ui.chip, selected ? ui.chipOn : null]}
+                  onPress={() => {
+                    setBuyBroker(opt.id);
+                    setFyersBuyMode(opt.id === "kite_api" || opt.id === "fyers_api" ? "api" : "connect");
+                    setFyersBuyNote(null);
+                  }}
+                >
+                  <Text style={selected ? ui.chipTextOn : ui.chipText}>{opt.label}</Text>
+                </Pressable>
+              );
+            })}
           </View>
+          {buyBroker === "kite_publisher" || buyBroker === "kite_api" ? (
+            <>
+              <Text style={ui.label}>Kite Publisher API key</Text>
+              <TextInput
+                style={ui.input}
+                value={kitePublisherKey}
+                onChangeText={(value) => {
+                  setKitePublisherKey(value);
+                  setFyersBuyNote(null);
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder={
+                  kite?.app_saved
+                    ? "Leave blank to use Zerodha trading API key below"
+                    : "Enter Kite API key"
+                }
+                placeholderTextColor={colors.muted}
+              />
+              <Text style={[ui.meta, { marginBottom: 10 }]}>
+                Opens Zerodha Kite confirm basket in-app. Quantivo never places the order itself. If blank, uses the Kite API key saved under Zerodha trading below.
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text style={ui.label}>Fyers Buy App ID</Text>
+              <TextInput
+                style={ui.input}
+                value={fyersBuyAppId}
+                onChangeText={(value) => {
+                  setFyersBuyAppId(value);
+                  setFyersBuyNote(null);
+                }}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                placeholder="GXPPOKCTQH-100"
+                placeholderTextColor={colors.muted}
+              />
+              <Text style={[ui.meta, { marginBottom: 10 }]}>
+                Public Fyers Connect App ID for scanner Place chips. Separate from quote login above.
+              </Text>
+            </>
+          )}
           <Pressable style={ui.primary} disabled={fyersBuySaving} onPress={() => void saveFyersBuy()}>
-            <Text style={ui.primaryText}>{fyersBuySaving ? "Saving…" : "Save Fyers Buy"}</Text>
+            <Text style={ui.primaryText}>{fyersBuySaving ? "Saving…" : "Save Buy config"}</Text>
           </Pressable>
           {fyersBuyNote ? (
             <Text style={[ui.meta, { color: fyersBuyError ? colors.danger : colors.accent, marginTop: 12 }]}>

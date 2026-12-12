@@ -16,6 +16,7 @@ import {
 } from "@/sound";
 import { backToAccount } from "@/back";
 import { AppShell } from "@/shell";
+import { ErrorWithSignIn } from "@/signInLink";
 import type { ScannerOut } from "@/types";
 import { colors, ui } from "@/ui";
 
@@ -154,7 +155,11 @@ export default function SettingsScreen() {
                 </Pressable>
               );
             })}
-            {error ? <Text style={[ui.meta, { color: colors.danger, marginTop: 12 }]}>{error}</Text> : null}
+            {error ? (
+              <View style={{ marginTop: 12 }}>
+                <ErrorWithSignIn message={error} textStyle={[ui.meta, { color: colors.danger }]} />
+              </View>
+            ) : null}
           </>
         )}
       </ScrollView>

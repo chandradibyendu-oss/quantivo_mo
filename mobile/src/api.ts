@@ -5,6 +5,16 @@ export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000
 
 let accessToken: string | null = null;
 let refreshToken: string | null = null;
+let onSessionEnded: (() => void) | null = null;
+
+/** AuthProvider registers so a 401 that clears tokens also clears in-memory userId. */
+export function setSessionEndedHandler(handler: (() => void) | null): void {
+  onSessionEnded = handler;
+}
+
+function noteSessionEnded(): void {
+  onSessionEnded?.();
+}
 
 export function currentAccessToken(): string | null {
   return accessToken;
@@ -71,6 +81,7 @@ async function refreshAccess(): Promise<boolean> {
   }
   if (response.status === 401) {
     await forgetSession();
+    noteSessionEnded();
     return false;
   }
   if (!response.ok) {

@@ -1,12 +1,23 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from "react-native";
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+  type ScrollViewInstance,
+} from "react-native";
 
 import { api, ApiRequestError } from "@/api";
 import { useAuth } from "@/auth";
 import { backToAccount } from "@/back";
 import { AppShell } from "@/shell";
-import { ui } from "@/ui";
+import { ErrorWithSignIn } from "@/signInLink";
+import { colors, ui } from "@/ui";
 
 type RiskProfile = {
   capital_allocation_inr: string;
@@ -122,83 +133,100 @@ export default function RiskScreen() {
 
   return (
     <AppShell title="Risk" onBack={backToAccount}>
-      <ScrollView ref={scroller} contentContainerStyle={ui.screen}>
-        {!readyProfile && !error ? <ActivityIndicator style={{ marginTop: 24 }} /> : null}
-        {error ? <Text style={ui.error}>{error}</Text> : null}
-        {readyProfile ? (
-          <>
-            <Text style={ui.label}>Capital set aside (₹)</Text>
-            <TextInput style={ui.input} value={capital} onChangeText={edit(setCapital)} keyboardType="decimal-pad" />
-            <Text style={ui.label}>Size each trade by</Text>
-            <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }} accessibilityRole="radiogroup">
-              <Pressable
-                accessibilityRole="radio"
-                accessibilityState={{ selected: basis === "risk" }}
-                style={[ui.chip, basis === "risk" ? ui.chipOn : null]}
-                onPress={() => edit(setBasis)("risk")}
-              >
-                <Text style={basis === "risk" ? ui.chipTextOn : ui.chipText}>Maximum loss</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="radio"
-                accessibilityState={{ selected: basis === "amount" }}
-                style={[ui.chip, basis === "amount" ? ui.chipOn : null]}
-                onPress={() => edit(setBasis)("amount")}
-              >
-                <Text style={basis === "amount" ? ui.chipTextOn : ui.chipText}>Fixed amount</Text>
-              </Pressable>
-            </View>
-            {basis === "amount" ? (
-              <>
-                <Text style={ui.label}>Fixed amount per trade (₹)</Text>
-                <TextInput style={ui.input} value={tradeAmount} onChangeText={edit(setTradeAmount)} keyboardType="decimal-pad" />
-                <Text style={ui.meta}>Each trade uses this many rupees. The share count is this amount divided by the trigger.</Text>
-              </>
-            ) : (
-              <>
-                <Text style={ui.label}>Maximum loss per trade (₹)</Text>
-                <TextInput style={ui.input} value={maxRisk} onChangeText={edit(setMaxRisk)} keyboardType="decimal-pad" />
-                <Text style={ui.meta}>Each trade risks this many rupees. The share count is this loss divided by the distance from the trigger to the stop.</Text>
-              </>
-            )}
-            <Text style={ui.label}>Quantity cap</Text>
-            <TextInput style={ui.input} value={maxQty} onChangeText={edit(setMaxQty)} keyboardType="number-pad" />
-            <Text style={ui.label}>Exposure cap (₹)</Text>
-            <TextInput style={ui.input} value={exposure} onChangeText={edit(setExposure)} keyboardType="decimal-pad" />
-            <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
-              <Pressable
-                style={[ui.chip, mis ? ui.chipOn : null]}
-                onPress={() => {
-                  setSaved(null);
-                  setMis((current) => !current);
-                }}
-              >
-                <Text style={mis ? ui.chipTextOn : ui.chipText}>MIS</Text>
-              </Pressable>
-              <Pressable
-                style={[ui.chip, cnc ? ui.chipOn : null]}
-                onPress={() => {
-                  setSaved(null);
-                  setCnc((current) => !current);
-                }}
-              >
-                <Text style={cnc ? ui.chipTextOn : ui.chipText}>CNC</Text>
-              </Pressable>
-            </View>
-            <Text style={ui.meta}>
-              Choose one of those two. The figure you enter cannot exceed the capital set aside. Capital set aside is not the share count.
-            </Text>
-            <Pressable style={[ui.primary, { marginTop: 12 }]} disabled={busy} onPress={() => void saveRisk()}>
-              <Text style={ui.primaryText}>{busy ? "Saving…" : saved ? "Saved" : "Save"}</Text>
-            </Pressable>
-            {saved ? (
-              <View nativeID="account-saved" accessibilityLiveRegion="polite" style={ui.note}>
-                <Text style={ui.noteText}>{saved}</Text>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}
+      >
+        <ScrollView
+          ref={scroller}
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            backgroundColor: colors.paper,
+            paddingHorizontal: 20,
+            paddingTop: 16,
+            paddingBottom: 48,
+          }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
+          {!readyProfile && !error ? <ActivityIndicator style={{ marginTop: 24 }} /> : null}
+          {error ? <ErrorWithSignIn message={error} /> : null}
+          {readyProfile ? (
+            <>
+              <Text style={ui.label}>Capital set aside (₹)</Text>
+              <TextInput style={ui.input} value={capital} onChangeText={edit(setCapital)} keyboardType="decimal-pad" />
+              <Text style={ui.label}>Size each trade by</Text>
+              <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }} accessibilityRole="radiogroup">
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: basis === "risk" }}
+                  style={[ui.chip, basis === "risk" ? ui.chipOn : null]}
+                  onPress={() => edit(setBasis)("risk")}
+                >
+                  <Text style={basis === "risk" ? ui.chipTextOn : ui.chipText}>Maximum loss</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: basis === "amount" }}
+                  style={[ui.chip, basis === "amount" ? ui.chipOn : null]}
+                  onPress={() => edit(setBasis)("amount")}
+                >
+                  <Text style={basis === "amount" ? ui.chipTextOn : ui.chipText}>Fixed amount</Text>
+                </Pressable>
               </View>
-            ) : null}
-          </>
-        ) : null}
-      </ScrollView>
+              {basis === "amount" ? (
+                <>
+                  <Text style={ui.label}>Fixed amount per trade (₹)</Text>
+                  <TextInput style={ui.input} value={tradeAmount} onChangeText={edit(setTradeAmount)} keyboardType="decimal-pad" />
+                  <Text style={ui.meta}>Each trade uses this many rupees. The share count is this amount divided by the trigger.</Text>
+                </>
+              ) : (
+                <>
+                  <Text style={ui.label}>Maximum loss per trade (₹)</Text>
+                  <TextInput style={ui.input} value={maxRisk} onChangeText={edit(setMaxRisk)} keyboardType="decimal-pad" />
+                  <Text style={ui.meta}>Each trade risks this many rupees. The share count is this loss divided by the distance from the trigger to the stop.</Text>
+                </>
+              )}
+              <Text style={ui.label}>Quantity cap</Text>
+              <TextInput style={ui.input} value={maxQty} onChangeText={edit(setMaxQty)} keyboardType="number-pad" />
+              <Text style={ui.label}>Exposure cap (₹)</Text>
+              <TextInput style={ui.input} value={exposure} onChangeText={edit(setExposure)} keyboardType="decimal-pad" />
+              <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+                <Pressable
+                  style={[ui.chip, mis ? ui.chipOn : null]}
+                  onPress={() => {
+                    setSaved(null);
+                    setMis((current) => !current);
+                  }}
+                >
+                  <Text style={mis ? ui.chipTextOn : ui.chipText}>MIS</Text>
+                </Pressable>
+                <Pressable
+                  style={[ui.chip, cnc ? ui.chipOn : null]}
+                  onPress={() => {
+                    setSaved(null);
+                    setCnc((current) => !current);
+                  }}
+                >
+                  <Text style={cnc ? ui.chipTextOn : ui.chipText}>CNC</Text>
+                </Pressable>
+              </View>
+              <Text style={ui.meta}>
+                Choose one of those two. The figure you enter cannot exceed the capital set aside. Capital set aside is not the share count.
+              </Text>
+              <Pressable style={[ui.primary, { marginTop: 12 }]} disabled={busy} onPress={() => void saveRisk()}>
+                <Text style={ui.primaryText}>{busy ? "Saving…" : saved ? "Saved" : "Save"}</Text>
+              </Pressable>
+              {saved ? (
+                <View nativeID="account-saved" accessibilityLiveRegion="polite" style={ui.note}>
+                  <Text style={ui.noteText}>{saved}</Text>
+                </View>
+              ) : null}
+            </>
+          ) : null}
+        </ScrollView>
+      </KeyboardAvoidingView>
     </AppShell>
   );
 }

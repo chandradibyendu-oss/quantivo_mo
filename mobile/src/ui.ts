@@ -371,8 +371,8 @@ export const ui = StyleSheet.create({
   callTop: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "baseline",
-    gap: 12,
+    alignItems: "flex-start",
+    gap: 8,
   },
   symbol: {
     fontSize: 20,
@@ -384,10 +384,12 @@ export const ui = StyleSheet.create({
     fontWeight: "700",
   },
   qtyCol: {
-    minWidth: 64,
+    minWidth: 52,
+    flexShrink: 0,
     flexDirection: "row",
     alignItems: "baseline",
     justifyContent: "flex-end",
+    paddingTop: 2,
   },
   qty: {
     minWidth: 28,

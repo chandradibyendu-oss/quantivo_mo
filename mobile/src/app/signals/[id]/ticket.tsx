@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
+import { router } from "expo-router";
+
 import { api, ApiRequestError } from "@/api";
 import { shownTargets } from "@/targets";
 import type { OrderIntent, OrderPreview, SignalDetail } from "@/types";
@@ -392,7 +394,23 @@ export function OrderTicket({ signal }: { signal: SignalDetail }) {
           {saved ? <Text style={[ui.meta, { color: colors.ink, marginTop: 10 }]}>{saved.message}</Text> : null}
         </View>
       ) : null}
-      {notice ? <Text style={ui.error}>{notice}</Text> : null}
+      {notice ? (
+        <View>
+          <Text style={ui.error}>{notice}</Text>
+          {notice.toLowerCase().includes("zerodha") ? (
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel="Sign in on Zerodha"
+              style={{ marginTop: 8, alignSelf: "flex-start" }}
+              onPress={() => router.push("/account/broker")}
+            >
+              <Text style={[ui.ghostText, { color: colors.accent, textDecorationLine: "underline" }]}>
+                Sign in on Zerodha
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }

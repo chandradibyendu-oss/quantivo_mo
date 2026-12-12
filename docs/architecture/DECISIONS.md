@@ -62,6 +62,18 @@ Challenges expire, older unused challenges are consumed when a new one is issued
 
 **Rejected.** A magic OTP that works in every environment. Logging the code. Putting the code in the audit payload.
 
+## ADR-004a — Explicit Sign in when the API is unreachable
+
+**Status:** Accepted
+
+**Context.** A saved refresh token with a down API left the phone on Reconnecting with only Try again. Traders had to force-close the app to reach the OTP form. Unreachable banners and feed errors named the outage without a navigation control.
+
+**Decision.** An explicit Sign in control clears the local session and opens the OTP screen without requiring a server round trip. It appears on Reconnecting, on the phone-unreachable live banner and sheet, and beside API errors that mean the Quantivo session cannot be used. Zerodha prompts still open Broker. A network failure alone does not clear the session; only the trader's Sign in / Sign out tap does.
+
+**Consequences.** Traders can start a fresh OTP flow while the API is down or after a stuck session. Try again still restores the saved session when the host is back.
+
+**Rejected.** Auto-clearing the refresh token on every network blip. Forcing an app restart to reach Sign in.
+
 ## ADR-005 — Live trading cannot be enabled
 
 **Status:** Accepted
@@ -436,7 +448,7 @@ The home row is All, then each source channel by its display name. All is the ca
 
 **Context.** Quantivo_AI already answers `GET /api/watchlist/pdl-sweep/live` with today's rows and a history list. Each today row has a symbol, LONG or SHORT, an entry, a stop, and one target. It does not send a horizon word. This app's Intraday clock for Mani's channel is 30 minutes. That clock must not apply to this desk.
 
-**Decision.** The worker GETs an active `http_api` feed on its poll interval. Both `today` and `history` are stored. The horizon is `Intraday` unless the row includes `horizon`. LONG is BUY and SHORT is SELL. Entry, stop, and target are the trigger, the stop, and one target. The identity is the symbol, the trade date, and the signal time. An Intraday or BTST row from this feed stays on Actionable through its IST trade date, including after 15:30. The next IST date puts it on All. The desk does not send a status word. A target-hit time is Final at that time, and that row stays on Actionable while the trade date is still today. With no target-hit time the pill is Open while the trade date is today, and Expired once that date has passed. The desk does not send a stop-hit time, so Stop is not taken from this payload. These rows are quoted on All as well as on Actionable. When the row sends stars, the list shows that 1 to 5 mark. The hint is the hit rate and the 7-day count from the same row, and the rate is printed beside the stars. A row without stars shows none. The sweep time, the percent from entry, the target gain, and a 1.5R hit time are shown when the payload sends them. When a last price is on the row, the percent from entry is that price against the trigger. The feed's saved percent is used only when the last price is not in. The one-minute bar marks are not used for this feed. It does not use the 30-minute Intraday clock. A horizon the payload sends later, such as Short term, uses that horizon's existing clock. The secret, when the feed names an environment variable, is sent as a bearer token and is not stored. Quantity stays `floor(maximum rupee risk / abs(trigger - stop))`.
+**Decision.** The worker GETs an active `http_api` feed on its poll interval. Both `today` and `history` are stored. The horizon is `Intraday` unless the row includes `horizon`. LONG is BUY and SHORT is SELL. Entry, stop, and target are the trigger, the stop, and one target. The identity is the symbol, the trade date, and the signal time. An Intraday or BTST row from this feed stays on Actionable through its IST trade date, including after 15:30. The next IST date puts it on All. The desk does not send a status word. A 1.75R board target-hit time is labeled Final; a 1.5R early hit is labeled T1 done (same closed guide, different chip text). That row stays on Actionable while the trade date is still today. With no target-hit time the pill is Open while the trade date is today, and Expired once that date has passed. The desk does not send a stop-hit time, so Stop is not taken from this payload. These rows are quoted on All as well as on Actionable. When the row sends stars, the list shows that 1 to 5 mark. The hint is the hit rate and the 7-day count from the same row, and the rate is printed beside the stars. A row without stars shows none. The sweep time, the percent from entry, the target gain, and a 1.5R hit time are shown when the payload sends them. When a last price is on the row, the percent from entry is that price against the trigger. The feed's saved percent is used only when the last price is not in. The one-minute bar marks are not used for this feed. It does not use the 30-minute Intraday clock. A horizon the payload sends later, such as Short term, uses that horizon's existing clock. The secret, when the feed names an environment variable, is sent as a bearer token and is not stored. Quantity stays `floor(maximum rupee risk / abs(trigger - stop))`.
 
 **Consequences.** On one laptop the URL is `http://127.0.0.1:8000/api/watchlist/pdl-sweep/live`. In the cloud the same channel keeps that path and changes the host. Mani's Intraday calls still go stale at their own clock.
 

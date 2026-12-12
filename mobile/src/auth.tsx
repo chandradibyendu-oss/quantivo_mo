@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { api, ApiRequestError, forgetSession, rememberSession } from "@/api";
+import { api, ApiRequestError, forgetSession, rememberSession, setSessionEndedHandler } from "@/api";
 import { readRefreshToken, writeRefreshToken } from "@/session";
 import type { OtpRequestOut, TokenOut } from "@/types";
 
@@ -26,6 +26,8 @@ type AuthValue = {
   requestCode: (phone: string) => Promise<void>;
   verifyCode: (otp: string) => Promise<void>;
   retrySession: () => Promise<void>;
+  /** Clear the saved phone session and open the OTP sign-in form (no server required). */
+  goToSignIn: () => Promise<void>;
   signOut: () => Promise<void>;
 };
 
@@ -77,6 +79,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [restore]);
 
+  useEffect(() => {
+    setSessionEndedHandler(() => {
+      setUserId(null);
+      setUnreachable(false);
+      setPending(null);
+    });
+    return () => setSessionEndedHandler(null);
+  }, []);
+
+  const goToSignIn = useCallback(async () => {
+    await forgetSession();
+    setUserId(null);
+    setUnreachable(false);
+    setPending(null);
+  }, []);
+
   const requestCode = useCallback(async (phone: string) => {
     const body = await api<OtpRequestOut>("/api/v1/auth/otp/request", {
       method: "POST",
@@ -119,8 +137,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ ready, userId, unreachable, pending, requestCode, verifyCode, retrySession: restore, signOut }),
-    [ready, userId, unreachable, pending, requestCode, verifyCode, restore, signOut],
+    () => ({
+      ready,
+      userId,
+      unreachable,
+      pending,
+      requestCode,
+      verifyCode,
+      retrySession: restore,
+      goToSignIn,
+      signOut,
+    }),
+    [ready, userId, unreachable, pending, requestCode, verifyCode, restore, goToSignIn, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

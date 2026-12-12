@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-nati
 import { api, ApiRequestError } from "@/api";
 import { useAuth } from "@/auth";
 import { AppShell } from "@/shell";
+import { ErrorWithSignIn } from "@/signInLink";
 import type { MeOut, ScannerOut, TraderChannel } from "@/types";
 import { colors, ui } from "@/ui";
 
@@ -82,7 +83,7 @@ export default function ScannersScreen() {
     <AppShell title="Scanners">
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 28 }}>
         <Text style={ui.lead}>Each provider keeps its own scanner. Open one to read its channels.</Text>
-        {error ? <Text style={ui.error}>{error}</Text> : null}
+        {error ? <ErrorWithSignIn message={error} /> : null}
         {scanners.length === 0 && !error ? <ActivityIndicator style={{ marginTop: 24 }} /> : null}
         {scanners.map((scanner) => (
           <View key={scanner.id} style={ui.card}>

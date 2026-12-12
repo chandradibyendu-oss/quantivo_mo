@@ -9,10 +9,30 @@ import { ChartMark } from "@/marks";
 import { quoteTone } from "@/quote";
 import { shownTargets } from "@/targets";
 import { AppShell } from "@/shell";
+import { ErrorWithSignIn } from "@/signInLink";
 import type { SignalDetail } from "@/types";
 import { colors, ui } from "@/ui";
 
 import { OrderTicket } from "./ticket";
+
+function ageLabel(publishedAt: string): string {
+  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(publishedAt)) / 60000));
+  if (minutes < 1) {
+    return "just now";
+  }
+  if (minutes < 60) {
+    return minutes === 1 ? "1 min ago" : `${minutes} min ago`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
+  }
+  const days = Math.floor(hours / 24);
+  if (days < 7) {
+    return days === 1 ? "1 day ago" : `${days} days ago`;
+  }
+  return new Date(publishedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
 
 export default function SignalDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -46,11 +66,26 @@ export default function SignalDetailScreen() {
     };
   }, [load, ready, userId]);
 
+  const pdl = signal
+    ? signal.scanner_name === "Q Scanner" || Boolean(signal.sweep_time)
+    : false;
+  // Kept for non-PDL. On Q Scanner almost every name shares Large cap · Intraday · Equity.
+  const contextLine = signal
+    ? [signal.cap_label, signal.horizon_raw, signal.channel_name, signal.segment, `lot ${signal.lot_size}`]
+        .filter((part): part is string => Boolean(part && String(part).trim()))
+        .join(" · ")
+    : "";
+  const shown = signal ? shownTargets(signal.provider_values.targets) : [];
+  const finalRr =
+    signal && signal.provider_values.targets.length > 0
+      ? signal.provider_values.targets[signal.provider_values.targets.length - 1]?.risk_reward
+      : null;
+
   return (
     <AppShell title={signal?.symbol ?? "Call"} onBack={() => router.replace("/signals")}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 28 }}>
         {!signal && !error ? <ActivityIndicator style={{ marginTop: 24 }} /> : null}
-        {error ? <Text style={ui.error}>{error}</Text> : null}
+        {error ? <ErrorWithSignIn message={error} /> : null}
         {signal ? (
           <>
             <Text style={ui.meta}>
@@ -67,11 +102,20 @@ export default function SignalDetailScreen() {
               {signal.hit_rate != null ? <Text style={ui.meta}>{signal.hit_rate}% in 7 days</Text> : null}
             </View>
             <Text style={ui.meta}>{signal.guide_hint}</Text>
-            <Text style={ui.meta}>
-              {signal.cap_label ? `${signal.cap_label} · ` : ""}
-              {signal.horizon_raw} · {signal.channel_name} · {signal.segment} · lot {signal.lot_size}
-            </Text>
-            {signal.cap_hint ? <Text style={ui.meta}>{signal.cap_hint}</Text> : null}
+            {pdl ? (
+              <Text style={ui.meta}>
+                {ageLabel(signal.published_at)}
+                {signal.sweep_time ? ` · Sweep ${signal.sweep_time}` : ""}
+                {signal.earlier_hit_label ? ` · ${signal.earlier_hit_label}` : ""}
+              </Text>
+            ) : (
+              <>
+                <Text style={ui.meta}>{contextLine}</Text>
+                {signal.cap_hint ? <Text style={ui.meta}>{signal.cap_hint}</Text> : null}
+                {signal.sweep_time ? <Text style={ui.meta}>Sweep {signal.sweep_time}</Text> : null}
+                {signal.earlier_hit_label ? <Text style={ui.meta}>{signal.earlier_hit_label}</Text> : null}
+              </>
+            )}
             {signal.segment === "equity" && signal.guide !== "no_symbol" ? (
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                 <Text style={ui.ltp}>
@@ -108,24 +152,15 @@ export default function SignalDetailScreen() {
             <View style={ui.card}>
               <Text style={ui.meta}>These prices come from the scanner.</Text>
               <Text style={[ui.rowTitle, { color: signal.side === "SELL" ? colors.sell : colors.buy }]}>
-                {signal.side} · trigger {signal.provider_values.trigger_price}
+                {signal.side} · Trg {signal.provider_values.trigger_price} · SL{" "}
+                {signal.provider_values.stop_loss ?? "Waiting"}
+                {signal.provider_values.note?.includes("Estimated stop.") ? " est" : ""}
+                {shown.length === 0
+                  ? " · Waiting"
+                  : shown.map((target) => ` · ${target.label} ${target.price}`).join("")}
+                {signal.target_gain_percent ? ` · gain ${signal.target_gain_percent}%` : ""}
+                {finalRr ? ` · RR ${finalRr}` : ""}
               </Text>
-              <Text style={ui.meta}>
-                Stop {signal.provider_values.stop_loss ?? "Waiting"}
-                {signal.provider_values.note?.includes("Estimated stop.") ? " estimated" : ""}
-              </Text>
-              {signal.sweep_time ? <Text style={ui.meta}>Sweep {signal.sweep_time}</Text> : null}
-              {signal.earlier_hit_label ? <Text style={ui.meta}>{signal.earlier_hit_label}</Text> : null}
-              {signal.provider_values.targets.length === 0 ? <Text style={ui.meta}>Waiting</Text> : null}
-              {shownTargets(signal.provider_values.targets).map((target, index) => (
-                <Text key={`${target.label}-${index}`} style={ui.meta}>
-                  {target.label} {target.price}
-                  {index === 0 && signal.target_gain_percent ? ` · gain ${signal.target_gain_percent}%` : ""}
-                  {signal.provider_values.targets[index]?.risk_reward
-                    ? ` · RR ${signal.provider_values.targets[index].risk_reward}`
-                    : ""}
-                </Text>
-              ))}
               {signal.provider_values.note ? <Text style={ui.meta}>{signal.provider_values.note}</Text> : null}
             </View>
 

@@ -6,6 +6,7 @@ import { api, ApiRequestError } from "@/api";
 import { useAuth } from "@/auth";
 import { backToAccount } from "@/back";
 import { AppShell } from "@/shell";
+import { ErrorWithSignIn } from "@/signInLink";
 import type { MeOut } from "@/types";
 import { colors, ui } from "@/ui";
 
@@ -64,7 +65,7 @@ export default function ProfileScreen() {
     <AppShell title="Profile" onBack={backToAccount}>
       <ScrollView contentContainerStyle={ui.screen}>
         {!me && !error ? <ActivityIndicator style={{ marginTop: 24 }} /> : null}
-        {error ? <Text style={ui.error}>{error}</Text> : null}
+        {error ? <ErrorWithSignIn message={error} /> : null}
         {me ? (
           <>
             <Text style={ui.label}>Display name</Text>

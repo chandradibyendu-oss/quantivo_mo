@@ -8,7 +8,7 @@ import { useAuth } from "@/auth";
 import { ui } from "@/ui";
 
 export default function SignInScreen() {
-  const { ready, userId, unreachable, requestCode, retrySession } = useAuth();
+  const { ready, userId, unreachable, requestCode, retrySession, goToSignIn } = useAuth();
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,6 +37,18 @@ export default function SignInScreen() {
           }}
         >
           <Text style={ui.primaryText}>{busy ? "Trying…" : "Try again"}</Text>
+        </Pressable>
+        <Pressable
+          style={ui.ghost}
+          disabled={busy}
+          accessibilityRole="link"
+          accessibilityLabel="Sign in with a one-time code"
+          onPress={() => {
+            setBusy(true);
+            void goToSignIn().finally(() => setBusy(false));
+          }}
+        >
+          <Text style={ui.ghostText}>Sign in</Text>
         </Pressable>
       </SafeAreaView>
     );

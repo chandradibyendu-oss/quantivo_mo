@@ -14,6 +14,8 @@ export type LiveLinks = {
   detail: string;
   banners: string[];
   links: LinkLine[];
+  /** True when this phone could not reach the Quantivo API. */
+  phoneUnreachable: boolean;
   open: boolean;
   toggle: () => void;
   close: () => void;
@@ -26,6 +28,7 @@ const idle: LiveLinks = {
   detail: "Checking the price connection.",
   banners: [],
   links: [],
+  phoneUnreachable: false,
   open: false,
   toggle: () => undefined,
   close: () => undefined,
@@ -102,6 +105,7 @@ export function useLinks(enabled: boolean): LiveLinks {
     detail: phone ? PHONE : (price?.detail ?? "Checking the price connection."),
     banners,
     links: body?.links ?? [],
+    phoneUnreachable: phone,
     open,
     toggle: () => setOpen((current) => !current),
     close: () => setOpen(false),

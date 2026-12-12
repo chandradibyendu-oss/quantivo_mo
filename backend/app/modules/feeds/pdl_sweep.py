@@ -288,10 +288,11 @@ def outcome_guide(
         return "final", _final_label(found.group(1), found.group(2), now, prefix="Final"), _FINAL_HINT
     early = _EARLY_LINE.search(note or "")
     if early is not None:
+        # Not "Final" — that word is reserved for the 1.75R board hit.
         return (
             "final",
-            _final_label(early.group(1), early.group(2), now, prefix="Final 1.5R"),
-            "The 1.5R target was touched. That is an exit on the phone; desk board target is 1.75R.",
+            _final_label(early.group(1), early.group(2), now, prefix="T1 done"),
+            "The 1.5R (T1) target was touched. That is an exit on the phone; board Final is 1.75R.",
         )
     return None
 

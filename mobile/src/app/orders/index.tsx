@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-nati
 import { api, ApiRequestError } from "@/api";
 import { useAuth } from "@/auth";
 import { AppShell } from "@/shell";
+import { ErrorWithSignIn } from "@/signInLink";
 import type { MeOut, OrderBookRow } from "@/types";
 import { colors, ui } from "@/ui";
 
@@ -81,7 +82,7 @@ export default function OrdersScreen() {
           A fill and an active stop appear only after Zerodha reports them.
         </Text>
         {rows == null && !error ? <ActivityIndicator style={{ marginTop: 24 }} /> : null}
-        {error ? <Text style={ui.error}>{error}</Text> : null}
+        {error ? <ErrorWithSignIn message={error} /> : null}
         {rows && rows.length === 0 ? <Text style={[ui.meta, { marginTop: 16 }]}>No saved orders.</Text> : null}
         {rows?.map((row) => (
           <View key={row.id} style={[ui.card, { marginTop: 12 }]}>

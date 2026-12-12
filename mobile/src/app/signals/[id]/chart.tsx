@@ -16,6 +16,7 @@ import { useAuth } from "@/auth";
 import { quoteTone } from "@/quote";
 import { shownTargets } from "@/targets";
 import { AppShell } from "@/shell";
+import { ErrorWithSignIn } from "@/signInLink";
 import type { ChartCandle, SignalChart, SignalDetail } from "@/types";
 import { colors, ui } from "@/ui";
 
@@ -141,7 +142,7 @@ export default function SignalChartScreen() {
           </Text>
         ) : null}
         {!chart && !error ? <ActivityIndicator style={{ marginTop: 24 }} /> : null}
-        {error ? <Text style={ui.error}>{error}</Text> : null}
+        {error ? <ErrorWithSignIn message={error} /> : null}
         {chart?.quote_state === "unconfigured" ? (
           <Text style={ui.meta}>The chart needs a Fyers app. The lines are the scanner's prices.</Text>
         ) : null}

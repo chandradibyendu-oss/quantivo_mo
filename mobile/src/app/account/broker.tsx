@@ -7,6 +7,7 @@ import { api, ApiRequestError } from "@/api";
 import { useAuth } from "@/auth";
 import { backToAccount } from "@/back";
 import { AppShell } from "@/shell";
+import { ErrorWithSignIn } from "@/signInLink";
 import type { KiteAccountOut, KiteConnectOut } from "@/types";
 import { colors, ui } from "@/ui";
 
@@ -190,7 +191,7 @@ export default function BrokerScreen() {
         </View>
         <View style={{ paddingHorizontal: 20, paddingTop: 16 }}>
           {!zerodha && !error ? <ActivityIndicator style={{ marginTop: 8 }} /> : null}
-          {error ? <Text style={ui.error}>{error}</Text> : null}
+          {error ? <ErrorWithSignIn message={error} /> : null}
           {zerodha ? (
             <>
               <Text style={ui.meta}>{zerodha.detail}</Text>

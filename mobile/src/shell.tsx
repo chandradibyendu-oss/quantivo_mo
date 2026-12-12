@@ -37,7 +37,7 @@ export function AppShell({
   children: ReactNode;
   onBack?: () => void;
 }) {
-  const { userId } = useAuth();
+  const { userId, goToSignIn } = useAuth();
   const path = usePathname();
   const insets = useSafeAreaInsets();
   const sound = useSound();
@@ -57,6 +57,12 @@ export function AppShell({
     if (path !== href) {
       router.replace(href);
     }
+  }
+
+  async function openSignIn() {
+    links.close();
+    await goToSignIn();
+    router.replace("/");
   }
 
   return (
@@ -117,21 +123,38 @@ export function AppShell({
       {heading ? <View style={{ paddingLeft: 16, paddingRight: 8, paddingBottom: 4 }}>{heading}</View> : null}
       </View>
       {links.shown && links.banners.length > 0 ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={links.banners.join(" ")}
+        <View
           style={[
             ui.liveStrip,
             { backgroundColor: links.light === "amber" ? "#F3E6C8" : "#F6E4E1" },
           ]}
-          onPress={links.toggle}
         >
-          {links.banners.map((line) => (
-            <Text key={line} style={ui.liveStripText}>
-              {line}
-            </Text>
-          ))}
-        </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={links.banners.join(" ")}
+            onPress={links.toggle}
+          >
+            {links.banners.map((line) => (
+              <Text key={line} style={ui.liveStripText}>
+                {line}
+              </Text>
+            ))}
+          </Pressable>
+          {links.phoneUnreachable ? (
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel="Sign in"
+              style={{ marginTop: 8, alignSelf: "flex-start" }}
+              onPress={() => {
+                void openSignIn();
+              }}
+            >
+              <Text style={[ui.liveStripText, { fontWeight: "800", textDecorationLine: "underline" }]}>
+                Sign in
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
       {links.open ? (
         <View style={ui.liveSheet}>
@@ -143,6 +166,20 @@ export function AppShell({
               <Text style={ui.meta}>{line.detail}</Text>
             </View>
           ))}
+          {links.phoneUnreachable ? (
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel="Sign in"
+              style={{ marginTop: 12 }}
+              onPress={() => {
+                void openSignIn();
+              }}
+            >
+              <Text style={[ui.rowTitle, { color: colors.accent, textDecorationLine: "underline" }]}>
+                Sign in
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       <View style={{ flex: 1 }}>{children}</View>

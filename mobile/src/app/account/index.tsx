@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-nati
 import { api, ApiRequestError } from "@/api";
 import { useAuth } from "@/auth";
 import { AppShell } from "@/shell";
+import { ErrorWithSignIn } from "@/signInLink";
 import type { KiteAccountOut, MeOut } from "@/types";
 import { colors, ui } from "@/ui";
 
@@ -70,7 +71,7 @@ export default function AccountScreen() {
     <AppShell title="Account">
       <ScrollView contentContainerStyle={{ paddingBottom: 28 }}>
         {!me && !error ? <ActivityIndicator style={{ marginTop: 24 }} /> : null}
-        {error ? <Text style={[ui.error, { marginHorizontal: 20 }]}>{error}</Text> : null}
+        {error ? <ErrorWithSignIn message={error} textStyle={{ marginHorizontal: 20 }} /> : null}
         {me ? (
           <>
             <Row
