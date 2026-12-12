@@ -20,8 +20,18 @@ type Draft = {
   key: string;
 };
 
+function startingProduct(signal: SignalDetail): "MIS" | "CNC" {
+  if (signal.channel_default_product === "MIS" || signal.channel_default_product === "CNC") {
+    return signal.channel_default_product;
+  }
+  if (signal.product_hint === "CNC" || signal.product_hint === "MIS") {
+    return signal.product_hint;
+  }
+  return "MIS";
+}
+
 export function OrderTicket({ signal }: { signal: SignalDetail }) {
-  const [product, setProduct] = useState<"MIS" | "CNC">("MIS");
+  const [product, setProduct] = useState<"MIS" | "CNC">(() => startingProduct(signal));
   const [orderType, setOrderType] = useState<OrderType>("MARKET");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState(false);
@@ -35,9 +45,8 @@ export function OrderTicket({ signal }: { signal: SignalDetail }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    setProduct("MIS");
-  }, [signal.id]);
-
+    setProduct(startingProduct(signal));
+  }, [signal.id, signal.channel_default_product, signal.product_hint]);
   useEffect(() => {
     let cancelled = false;
     api<OrderIntent>(`/api/v1/orders/open?signal_id=${signal.id}`)

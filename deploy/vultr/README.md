@@ -54,7 +54,65 @@ Restarts the API and feed worker. Does not overwrite `.env` or Telegram sessions
    .\deploy\vultr\grant-admin.ps1 7980699083
    ```
    Then sign out and sign in on the phone so **Account → Admin** appears.
-3. Create this host’s own Telegram session under `/opt/quantivo-mobile/var/telegram` and set `TELEGRAM_*` in `.env`, then Admin → Mani Equity → telegram.
+3. Create this host’s own Telegram session (see [Mani Telegram login](#mani-telegram-login)), then Admin → Mani Equity → telegram → resolve **Equity Premium SEBI Reg.**
 4. Prefer a second FYERS app for mobile quotes.
 
 Q Scanner is seeded to `http://127.0.0.1:8000/api/watchlist/pdl-sweep/live`.
+
+## Capacity (Wave 2 + live Telegram)
+
+Telegram itself is light. The colocated stack (PDL warmer + Postgres/Redis + mobile API/quotes + feed) needs about **8 GB**. Confirm before market hours:
+
+```bash
+bash /opt/quantivo-mobile/deploy/vultr/check-capacity.sh
+```
+
+If MemTotal is under ~7.5 GB with Wave 2 already installed:
+
+1. Dump Postgres (already under `/root/backups/` after a prep dump, or run again):
+   ```bash
+   cd /opt/Quantivo_AI/deploy/pdl
+   docker compose -f docker-compose.pdl.yml exec -T postgres pg_dumpall -U quantivo > /root/backups/pg_dumpall_$(date +%Y%m%d_%H%M%S).sql
+   ```
+2. Resize the instance in the Vultr console to an **8 GB** class. Keep IP `139.84.177.175`.
+3. After reboot: `systemctl is-active quantivo-pdl quantivo-broker-gateway quantivo-mobile-api quantivo-mobile-feed` and re-run `check-capacity.sh`.
+
+Keep Quantivo_AI Mani desk and Ollama **off** on this host.
+
+## Mani Telegram login
+
+Do **not** copy `api_hash` or a `.session` from Quantivo_AI. This worker owns its login (ADR-024).
+
+On the host (interactive; needs phone OTP / 2FA or a QR scan):
+
+```bash
+export TELEGRAM_API_ID=...          # my.telegram.org for this mobile app
+export TELEGRAM_API_HASH=...
+# optional: export TELEGRAM_PHONE=+91...
+bash /opt/quantivo-mobile/deploy/vultr/telegram-login.sh           # phone OTP prompts
+bash /opt/quantivo-mobile/deploy/vultr/telegram-login.sh --qr      # Telegram → Devices → Link Desktop Device
+```
+
+Split OTP helpers (for scripted ops):
+
+```bash
+# 1) send code (stops feed briefly)
+TELEGRAM_PHONE=+91... bash ... # see telegram-send-code.py
+# 2) complete with the code from the phone
+#    /opt/quantivo-mobile/.venv/bin/python deploy/vultr/telegram-complete-code.py CODE [2FA]
+```
+
+That writes the session beside `TELEGRAM_SESSION_PATH` (prefer `/opt/quantivo-mobile/var/telegram_user`, not a directory name). Then in `/opt/quantivo-mobile/backend/.env` (mode 600):
+
+```env
+TELEGRAM_API_ID=...
+TELEGRAM_API_HASH=...
+TELEGRAM_SESSION_PATH=/opt/quantivo-mobile/var/telegram_user
+```
+
+```bash
+systemctl restart quantivo-mobile-feed
+curl -fsS -H "Authorization: Bearer …" http://127.0.0.1:8080/api/v1/admin/telegram-login
+```
+
+`sync.ps1` never overwrites `.env` or session files. If Admin channel lookup returns `telegram_login_busy`, wait for the worker’s pass and retry. Do not leave the feed stopped after a failed login — `systemctl start quantivo-mobile-feed`.

@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     fyers_buy_app_id: str = ""
     # connect = Fyers Place in-app (active). api = server place (reserved, not implemented).
     fyers_execution_mode: Literal["connect", "api"] = "connect"
+    # Active Buy execution path (only one active at a time).
+    buy_broker: Literal["fyers_connect", "kite_publisher", "fyers_api", "kite_api"] = "fyers_connect"
+    # Optional public Kite Publisher API key; falls back to KITE_API_KEY if blank.
+    kite_publisher_api_key: str = ""
     kite_api_key: str = ""
     kite_api_secret: str = ""
     kite_redirect_uri: str = ""

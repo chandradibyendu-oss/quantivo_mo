@@ -101,3 +101,32 @@ class ChannelRegistration(Base, TimestampMixin):
         index=True,
     )
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
+
+
+class ChannelPreference(Base, TimestampMixin):
+    """Trader defaults for one source channel. Null product means use the call's product hint."""
+
+    __tablename__ = "channel_preferences"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "source_channel_id",
+            name="uq_channel_preferences_user_channel",
+        ),
+        CheckConstraint(
+            "default_product IS NULL OR default_product IN ('MIS', 'CNC')",
+            name="default_product",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_channel_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("source_channels.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    default_product: Mapped[str | None] = mapped_column(String(16))

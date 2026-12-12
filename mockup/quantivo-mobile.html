@@ -220,8 +220,8 @@
           </div>
           <button type="button" class="ghost" style="margin-left:auto">Manage</button>
         </div>
-        <p class="fine">Manage opens Admin. One card holds the provider name, the scanner name, and that scanner's channels.</p>
-        <p>Register a channel to see its calls. Each channel keeps its own horizon words.</p>
+        <p class="fine">Manage opens Admin and is shown only to operators. One card holds the provider name, the scanner name, and that scanner's channels.</p>
+        <p>Register a channel to see its calls. Preferences sets that channel's default MIS or CNC for the ticket. Each channel keeps its own horizon words.</p>
         <p class="meta">Equity · Intraday to 7 days, Short term, Long term. F&amp;O · Intraday. Commodity · Positional.</p>
         <p class="price">₹999 monthly</p>
         <div data-channels></div>
@@ -1975,6 +1975,12 @@
         toggle.setAttribute("data-channel", item.key);
         toggle.textContent = open ? "Remove registration" : "Register";
         row.appendChild(toggle);
+        var prefs = document.createElement("button");
+        prefs.type = "button";
+        prefs.className = "ghost";
+        prefs.textContent = "Preferences";
+        prefs.title = "Default MIS or CNC for this channel";
+        row.appendChild(prefs);
         host.appendChild(row);
       });
     });

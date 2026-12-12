@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse
 from app.core.deps import CorrelationId, CurrentPrincipal, Db, Principal, require_permission
 from app.core.errors import AppError
 from app.modules.audit.service import record
-from app.modules.execution.buy_config import buy_status, save_buy_config
+from app.modules.execution.buy_config import active_buy_config, save_buy_config
 from app.modules.execution.schemas import FyersBuyConfigIn, FyersBuyConfigOut, FyersBuySymbolOut
 from app.modules.execution.symbols import fyers_buy_symbol
 
@@ -19,21 +19,37 @@ _PLACE_HTML = Path(__file__).with_name("place.html")
 
 
 def _config_out() -> FyersBuyConfigOut:
-    app_id, mode, configured = buy_status()
-    if mode == "api":
+    cfg = active_buy_config()
+    if cfg.broker == "kite_publisher":
+        if cfg.configured:
+            source = " (using Zerodha trading API key)" if cfg.kite_key_from_trading_app else ""
+            detail = f"Zerodha Kite Publisher is active{source}. Scanner chips open Zerodha confirm basket in the app."
+        else:
+            detail = "Save the Kite Publisher API key (or Zerodha trading API key below) to enable Zerodha Buy."
+    elif cfg.broker == "fyers_connect":
+        if cfg.configured:
+            detail = "Fyers Connect Buy is active. Scanner chips open Fyers Place in the app."
+        else:
+            detail = "Save the public Fyers Buy App ID (API Connect). Separate from quote login."
+    elif cfg.broker == "kite_api":
         detail = (
-            "Execution mode is api (server place). That path is not available yet — "
-            "switch to connect to use Fyers Place."
+            "Zerodha direct API mode is reserved for later — "
+            "switch to Zerodha Kite Publisher or Fyers Connect to buy from the app."
         )
-    elif configured:
-        detail = "API Connect Buy is ready. Scanner chips open Fyers Place in the app."
     else:
-        detail = "Save the public Fyers Buy App ID (API Connect). Separate from quote login."
+        detail = (
+            "Fyers direct API mode is reserved for later — "
+            "switch to Fyers Connect or Zerodha Kite Publisher to buy from the app."
+        )
     return FyersBuyConfigOut(
-        buy_app_id=app_id,
-        mode=mode,
-        configured=configured,
+        buy_app_id=cfg.active_key,
+        mode=cfg.mode,
+        configured=cfg.configured,
         detail=detail,
+        broker=cfg.broker,
+        fyers_buy_app_id=cfg.fyers_buy_app_id,
+        kite_publisher_api_key=cfg.kite_publisher_api_key,
+        kite_key_from_trading_app=cfg.kite_key_from_trading_app,
     )
 
 
@@ -80,22 +96,28 @@ def fyers_place_bridge(
         raise AppError(422, "invalid_fyers_place", "Order type must be MARKET or LIMIT.")
     if prod not in {"INTRADAY", "CNC"}:
         raise AppError(422, "invalid_fyers_place", "Product must be INTRADAY or CNC.")
-    saved, mode, configured = buy_status()
-    if mode != "connect":
+    cfg = active_buy_config()
+    if cfg.mode != "connect" or cfg.broker not in {"fyers_connect", "kite_publisher"}:
         raise AppError(
             422,
             "fyers_place_unavailable",
-            "Execution mode is not connect. Fyers Place is not available.",
+            "Active Buy mode is direct API (not enabled yet). Switch to Zerodha Kite Publisher or Fyers Connect on Admin.",
         )
-    if not configured:
-        raise AppError(422, "fyers_buy_not_configured", "Save the Fyers Buy App ID on Admin first.")
-    if saved and app_id.strip() != saved:
-        raise AppError(422, "invalid_fyers_place", "Buy App ID does not match Admin.")
+    if not cfg.configured:
+        raise AppError(
+            422,
+            "fyers_buy_not_configured",
+            "Save the active broker Buy key on Admin first.",
+        )
+    if cfg.active_key and app_id.strip() != cfg.active_key:
+        raise AppError(422, "invalid_fyers_place", "Buy key does not match the active broker on Admin.")
     if not fyers_symbol.strip():
-        raise AppError(422, "invalid_fyers_place", "Fyers symbol is required.")
+        raise AppError(422, "invalid_fyers_place", "Symbol is required.")
     if quantity < 1:
         raise AppError(422, "invalid_fyers_place", "Quantity must be at least 1.")
-    return HTMLResponse(_PLACE_HTML.read_text(encoding="utf-8"))
+    html = _PLACE_HTML.read_text(encoding="utf-8")
+    html = html.replace("__QUANTIVO_BUY_BROKER__", cfg.broker)
+    return HTMLResponse(html)
 
 
 @router.get("/api/v1/admin/fyers-buy", response_model=FyersBuyConfigOut)
@@ -111,13 +133,19 @@ def admin_save_fyers_buy(
     db: Db,
     correlation_id: CorrelationId,
 ) -> FyersBuyConfigOut:
-    save_buy_config(body.buy_app_id, body.mode)
+    save_buy_config(
+        body.buy_app_id,
+        body.mode,
+        broker=body.broker,
+        kite_publisher_api_key=body.kite_publisher_api_key,
+    )
+    cfg = active_buy_config()
     record(
         db,
         action="execution.fyers_buy_saved",
         entity_type="fyers_buy",
         entity_id=None,
-        payload={"configured": bool(body.buy_app_id.strip()), "mode": body.mode},
+        payload={"configured": cfg.configured, "mode": cfg.mode, "broker": cfg.broker},
         actor_user_id=principal.user.id,
         correlation_id=correlation_id,
     )

@@ -33,10 +33,15 @@ class TraderChannelOut(BaseModel):
     name: str
     segment: str
     registered: bool
+    default_product: Literal["MIS", "CNC"] | None = None
 
 
 class RegistrationIn(BaseModel):
     active: bool
+
+
+class PreferenceIn(BaseModel):
+    default_product: Literal["MIS", "CNC"] | None = None
 
 
 class ActivationOut(BaseModel):

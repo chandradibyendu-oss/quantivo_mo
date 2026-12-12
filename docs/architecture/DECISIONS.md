@@ -436,7 +436,7 @@ The home row is All, then each source channel by its display name. All is the ca
 
 **Context.** The trader should be able to accept a call in two taps, with the call's prices already filled in, and change those prices when they want to. The order still cannot leave this machine. Zerodha rejects an order that does not come from a registered static IP, and live trading stays off until that path is reviewed.
 
-**Decision.** Buy and Sell open a ticket filled from the call. The product starts as MIS, and the trader may change it to CNC. The trader may also edit the trigger, stop, and targets. The server recalculates the suggested quantity from the trigger and the stop. The ticket starts from that quantity on every scanner, and the trader may confirm another quantity that is a whole number of lots. When the Zerodha session is connected, that quantity is kept only when Zerodha shows enough equity margin. A failed margin read stores nothing. Confirm writes one `proposed` intent for that trader and call, including the prices and quantity they confirmed. The same confirmation key returns that row. An unsent intent is updated when they confirm different prices or a different quantity. No broker order is written, and the stop and targets are not shown as active. An operator can delete a proposed intent that has no broker order. The delete asks first and is audited. The call stays. An intent that was sent is not deleted.
+**Decision.** Buy and Sell open a ticket filled from the call. The product starts from the trader's channel preference when set, otherwise from the call's `product_hint`, otherwise MIS, and the trader may change it to the other product. The trader may also edit the trigger, stop, and targets. The server recalculates the suggested quantity from the trigger and the stop. The ticket starts from that quantity on every scanner, and the trader may confirm another quantity that is a whole number of lots. When the Zerodha session is connected, that quantity is kept only when Zerodha shows enough equity margin. A failed margin read stores nothing. Confirm writes one `proposed` intent for that trader and call, including the prices and quantity they confirmed. The same confirmation key returns that row. An unsent intent is updated when they confirm different prices or a different quantity. No broker order is written, and the stop and targets are not shown as active. An operator can delete a proposed intent that has no broker order. The delete asks first and is audited. The call stays. An intent that was sent is not deleted.
 
 **Consequences.** The phone says the order was saved and that Zerodha was not sent it. Orders lists those saved intents for the signed-in trader, newest first, with the status. Admin lists every unsent proposed intent and can remove one. The same delete is on Orders when the signed-in person is an operator. A fill, an active stop, and a real Kite order wait for the reviewed broker path.
 
@@ -549,4 +549,16 @@ The home row is All, then each source channel by its display name. All is the ca
 **Consequences.** Phone Buy matches the desk confirm-in-Fyers model. Quote login and Buy App ID stay separate. A later ADR is required before server-side Fyers place or enabling live trading.
 
 **Rejected.** Using the quote App ID for Place. Opening Place in the system browser. Flipping LIVE_TRADING for Connect. Building Option 1 in the same change.
+
+## ADR-042 — Channel product preference is a trader setting on Scanners
+
+**Status:** Accepted.
+
+**Context.** Tickets used to start as MIS even when Mani's Short/Long calls carry a CNC product hint. Traders want a durable default per source channel without putting credentials or feed config in Admin.
+
+**Decision.** Scanners shows Preferences on each channel of an activated scanner. The trader sets default product to MIS, CNC, or clear. Clear means the ticket and Fyers Buy use the call's `product_hint`, then MIS. Preferences are stored per user and `source_channel_id`, audited, and are not Admin feed settings. Manage on the scanner card remains operator-only and opens Admin.
+
+**Consequences.** Registration and trading defaults stay on Scanners. Risk profile still owns capital, max risk, and the product allow-list. Admin does not edit trader preferences.
+
+**Rejected.** Putting MIS/CNC defaults only under Account → Settings. Overloading Manage with trader preferences. Forcing one global product for every scanner.
 

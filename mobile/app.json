@@ -3,7 +3,7 @@
     "name": "Quantivo",
     "slug": "quantivo",
     "scheme": "quantivo",
-    "version": "1.0.0",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -18,7 +18,7 @@
       "expo-web-browser"
     ],
     "updates": {
-      "url": "https://u.expo.dev/REPLACE_AFTER_EAS_INIT",
+      "url": "https://u.expo.dev/b5a93664-0b07-4f45-ad63-1e18526f5190",
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0
     },
@@ -28,7 +28,7 @@
     },
     "android": {
       "package": "com.quantivo.mobile",
-      "versionCode": 1,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#f4f1ea",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -43,8 +43,14 @@
     },
     "extra": {
       "eas": {
-        "projectId": "REPLACE_AFTER_EAS_INIT"
+        "projectId": "b5a93664-0b07-4f45-ad63-1e18526f5190"
+      },
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
       }
-    }
+    },
+    "owner": "dibychan"
   }
 }

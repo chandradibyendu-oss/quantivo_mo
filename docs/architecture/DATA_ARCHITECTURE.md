@@ -64,7 +64,9 @@ erDiagram
   scanners ||--o{ source_channels : contains
   source_channels ||--|| source_feeds : configures
   users ||--o{ channel_registrations : registers
+  users ||--o{ channel_preferences : prefers
   source_channels ||--o{ channel_registrations : opens
+  source_channels ||--o{ channel_preferences : defaults
   users ||--o{ scanner_subscriptions : holds
   scanners ||--o{ scanner_subscriptions : offered
   scanner_subscriptions ||--|{ subscription_entitlements : grants
@@ -96,6 +98,7 @@ Physical names, keys, and the phase that first inserts a row:
 | `scanners` | `id` | `provider_id`, `code` | Phase 1 seed. An operator can add more. A new scanner has no price |
 | `source_channels` | `id` | `scanner_id`, `code` | Phase 1 seed, one Equity channel. An operator can add more |
 | `channel_registrations` | `id` | `user_id`, `source_channel_id` | One grant per trader and channel. A new channel starts without one |
+| `channel_preferences` | `id` | `user_id`, `source_channel_id` | Trader defaults for one channel (e.g. default MIS/CNC). Null product means use the call hint |
 | `source_feeds` | `id` | `source_channel_id` | Phase 1 seed, kind `none`, then an operator update |
 | `scanner_subscriptions` | `id` | one `active` row per user and scanner | Phase 1, Activate |
 | `subscription_entitlements` | `id` | user, scanner, status index | Phase 1, Activate |

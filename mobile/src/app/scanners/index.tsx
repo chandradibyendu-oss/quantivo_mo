@@ -149,25 +149,53 @@ export default function ScannersScreen() {
                   <View
                     key={channel.id}
                     style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 12,
                       marginTop: 12,
                       paddingTop: 12,
                       borderTopWidth: 1,
                       borderTopColor: colors.line,
+                      gap: 10,
                     }}
                   >
-                    <Text style={ui.rowTitle}>{channel.name}</Text>
-                    <Pressable
-                      style={[ui.chip, channel.registered ? ui.chipOn : null]}
-                      disabled={busy === channel.id}
-                      onPress={() => setRegistered(channel, !channel.registered)}
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 12,
+                      }}
                     >
-                      <Text style={channel.registered ? ui.chipTextOn : ui.chipText}>
-                        {channel.registered ? "Registered" : "Register"}
-                      </Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={ui.rowTitle}>{channel.name}</Text>
+                        <Text style={ui.meta}>
+                          {channel.default_product
+                            ? `Default ${channel.default_product}`
+                            : "Product follows each call"}
+                        </Text>
+                      </View>
+                      <Pressable
+                        style={[ui.chip, channel.registered ? ui.chipOn : null]}
+                        disabled={busy === channel.id}
+                        onPress={() => setRegistered(channel, !channel.registered)}
+                      >
+                        <Text style={channel.registered ? ui.chipTextOn : ui.chipText}>
+                          {channel.registered ? "Registered" : "Register"}
+                        </Text>
+                      </Pressable>
+                    </View>
+                    <Pressable
+                      onPress={() => router.push(`/scanners/${channel.id}/preferences`)}
+                      style={{
+                        alignSelf: "flex-start",
+                        borderWidth: 2,
+                        borderColor: colors.ink,
+                        borderRadius: 999,
+                        paddingHorizontal: 14,
+                        minHeight: 40,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Text style={{ color: colors.ink, fontSize: 16, fontWeight: "800" }}>Preferences</Text>
                     </Pressable>
                   </View>
                 ))

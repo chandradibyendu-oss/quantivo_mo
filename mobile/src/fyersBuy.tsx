@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
 import { API_URL, api, ApiRequestError } from "@/api";
 import { shownTargets } from "@/targets";
-import type { FyersBuyConfigOut, SignalCard } from "@/types";
+import type { BuyBroker, FyersBuyConfigOut, SignalCard } from "@/types";
 import { colors } from "@/ui";
 
 type OrderType = "MARKET" | "LIMIT";
@@ -15,6 +16,7 @@ type PlacePhase = "idle" | "awaitingConfirm" | "readyForSell";
 
 export type PlaceOrder = {
   appId: string;
+  broker?: BuyBroker;
   fyersSymbol: string;
   quantity: number;
   orderType: OrderType;
@@ -79,6 +81,9 @@ function placeUrl(order: PlaceOrder): string {
   if (order.ltp) {
     query.set("ltp", order.ltp);
   }
+  if (order.broker) {
+    query.set("broker", order.broker);
+  }
   return `${base}/api/v1/execution/fyers-place?${query.toString()}`;
 }
 
@@ -102,6 +107,7 @@ export function FyersPlaceSheet({
   order: PlaceOrder | null;
   onClose: () => void;
 }) {
+  const insets = useSafeAreaInsets();
   const [note, setNote] = useState<string | null>(null);
   const [step, setStep] = useState<SheetStep>("place");
   const [phase, setPhase] = useState<PlacePhase>("idle");
@@ -118,6 +124,9 @@ export function FyersPlaceSheet({
     return null;
   }
 
+  const isKite = (active.broker ?? order.broker) === "kite_publisher";
+  const brokerTitle = isKite ? "Zerodha Kite" : "Fyers Place";
+  const brokerShort = isKite ? "Zerodha" : "Fyers";
   const sell = sellFromBuy(order);
   const titleSide = active.side === "SELL" ? "Sell" : "Buy";
   const showBuyContinue = step === "place" && active.side === "BUY" && phase === "readyForSell" && sell;
@@ -125,10 +134,10 @@ export function FyersPlaceSheet({
 
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={styles.sheet}>
+      <View style={[styles.sheet, { paddingTop: insets.top }]}>
         <View style={styles.bar}>
           <Text style={styles.title}>
-            Fyers Place · {titleSide} · {order.label}
+            {brokerTitle} · {titleSide} · {order.label}
           </Text>
           <Pressable onPress={onClose} hitSlop={12}>
             <Text style={styles.close}>Close</Text>
@@ -157,12 +166,12 @@ export function FyersPlaceSheet({
                   setNote(body.message);
                   setPhase("idle");
                 } else if (body.type === "fyers_place_opened") {
-                  // Keep the WebView open so the trader can read Fyers API Connect confirmation.
+                  // Keep the WebView open so the trader can read broker confirmation.
                   setPhase("readyForSell");
                   setNote(
                     active.side === "BUY"
-                      ? "Read the Fyers confirmation above. Continue only after Buy succeeds."
-                      : "Read the Fyers confirmation above. Close when Sell is done.",
+                      ? `Read the ${brokerShort} confirmation above. Continue only after Buy succeeds.`
+                      : `Read the ${brokerShort} confirmation above. Close when Sell is done.`,
                   );
                 } else if (body.type === "fyers_place_ready") {
                   setNote(null);
@@ -175,9 +184,9 @@ export function FyersPlaceSheet({
           />
         ) : null}
         {showBuyContinue ? (
-          <View style={styles.footer}>
+          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
             <Text style={styles.footerHint}>
-              After Fyers confirms Buy, place sell at {order.sellTargetLabel ?? "target"} {sell.price}.
+              After {brokerShort} confirms Buy, place sell at {order.sellTargetLabel ?? "target"} {sell.price}.
             </Text>
             <Pressable
               style={styles.sellBtn}
@@ -198,8 +207,8 @@ export function FyersPlaceSheet({
           </View>
         ) : null}
         {showSellContinue ? (
-          <View style={styles.footer}>
-            <Text style={styles.footerHint}>When Fyers confirms Sell, you can close this sheet.</Text>
+          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+            <Text style={styles.footerHint}>When {brokerShort} confirms Sell, you can close this sheet.</Text>
             <Pressable style={styles.buyBtnWide} onPress={onClose}>
               <Text style={styles.buyTextWide}>Sell confirmed — Close</Text>
             </Pressable>
@@ -222,24 +231,35 @@ export function FyersBuyChip({
   signal,
   appId,
   mode,
+  broker,
   onOpen,
 }: {
   signal: SignalCard;
   appId: string;
   mode: "connect" | "api";
+  broker?: BuyBroker;
   onOpen: (order: PlaceOrder) => void;
 }) {
   const suggested = signal.suggested_quantity ?? 0;
+  function productFromSignal(): Product {
+    if (signal.channel_default_product === "CNC") {
+      return "CNC";
+    }
+    if (signal.channel_default_product === "MIS") {
+      return "INTRADAY";
+    }
+    return signal.product_hint === "CNC" ? "CNC" : "INTRADAY";
+  }
   const [qtyText, setQtyText] = useState(String(suggested));
   const [orderType, setOrderType] = useState<OrderType>("MARKET");
-  const [product, setProduct] = useState<Product>("INTRADAY");
+  const [product, setProduct] = useState<Product>(() => productFromSignal());
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   useEffect(() => {
     setQtyText(String(suggested));
-  }, [suggested, signal.id]);
-
+    setProduct(productFromSignal());
+  }, [suggested, signal.id, signal.channel_default_product, signal.product_hint]);
   const qty = useMemo(() => {
     const value = Number(qtyText);
     if (!Number.isFinite(value) || value < 1) {
@@ -276,6 +296,7 @@ export function FyersBuyChip({
       }
       onOpen({
         appId,
+        broker,
         fyersSymbol: mapped.fyers_symbol,
         quantity: qty,
         orderType,

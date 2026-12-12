@@ -10,7 +10,13 @@ from app.core.errors import AppError
 from app.modules.audit.service import record
 from app.modules.feeds.models import SourceFeed
 from app.modules.orders.models import OrderIntent
-from app.modules.scanners.models import ChannelRegistration, Scanner, ScannerProvider, SourceChannel
+from app.modules.scanners.models import (
+    ChannelPreference,
+    ChannelRegistration,
+    Scanner,
+    ScannerProvider,
+    SourceChannel,
+)
 from app.modules.signals.models import Signal
 from app.modules.subscriptions.models import SubscriptionEntitlement
 
@@ -369,6 +375,84 @@ def trader_channels(
 ) -> list[tuple[SourceChannel, bool]]:
     visible = visible_channel_ids(db, user_id=user_id, scanner_id=scanner_id)
     return [(channel, channel.id in visible) for channel in list_scanner_channels(db, scanner_id)]
+
+
+def preference_map(
+    db: Session, *, user_id: UUID, channel_ids: list[UUID]
+) -> dict[UUID, str | None]:
+    """default_product for each channel id. Missing rows are omitted."""
+
+    if not channel_ids:
+        return {}
+    rows = db.scalars(
+        select(ChannelPreference).where(
+            ChannelPreference.user_id == user_id,
+            ChannelPreference.source_channel_id.in_(channel_ids),
+        )
+    ).all()
+    return {row.source_channel_id: row.default_product for row in rows}
+
+
+def default_product_for(
+    db: Session, *, user_id: UUID, channel_id: UUID
+) -> str | None:
+    row = db.scalar(
+        select(ChannelPreference).where(
+            ChannelPreference.user_id == user_id,
+            ChannelPreference.source_channel_id == channel_id,
+        )
+    )
+    return None if row is None else row.default_product
+
+
+def set_preference(
+    db: Session,
+    *,
+    user_id: UUID,
+    channel_id: UUID,
+    default_product: str | None,
+    correlation_id: str | None,
+) -> ChannelPreference:
+    channel = db.get(SourceChannel, channel_id)
+    if channel is None or channel.status != "active":
+        raise AppError(404, "channel_not_found", "That source channel is not in the catalogue.")
+    entitled = db.scalar(
+        select(SubscriptionEntitlement.id).where(
+            SubscriptionEntitlement.user_id == user_id,
+            SubscriptionEntitlement.scanner_id == channel.scanner_id,
+            SubscriptionEntitlement.status == "active",
+        )
+    )
+    if entitled is None:
+        raise AppError(403, "not_entitled", "Activate the scanner before saving channel preferences.")
+    if default_product is not None and default_product not in {"MIS", "CNC"}:
+        raise AppError(422, "invalid_product", "Choose MIS, CNC, or clear the default.")
+    row = db.scalar(
+        select(ChannelPreference).where(
+            ChannelPreference.user_id == user_id,
+            ChannelPreference.source_channel_id == channel.id,
+        )
+    )
+    if row is None:
+        row = ChannelPreference(
+            user_id=user_id,
+            source_channel_id=channel.id,
+            default_product=default_product,
+        )
+        db.add(row)
+    else:
+        row.default_product = default_product
+    db.flush()
+    record(
+        db,
+        action="channel.preference_saved",
+        entity_type="source_channel",
+        entity_id=channel.id,
+        payload={"default_product": default_product},
+        actor_user_id=user_id,
+        correlation_id=correlation_id,
+    )
+    return row
 
 
 def set_registration(

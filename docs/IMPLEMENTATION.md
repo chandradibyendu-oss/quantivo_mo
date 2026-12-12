@@ -51,7 +51,8 @@ Done means the behavior is in the API or the app and covered by the Phase 1 test
 
 ### Phase 3 — Simulated trading
 
-- [x] One stored intent before any broker call. A repeated tap does not create a second intent. The ticket is filled from the call, the product starts as MIS, and prices can be edited. Zerodha is not called. Orders lists those saved intents and their status. An operator can delete a proposed intent that was not sent, from Admin or from Orders, after asking first. The call stays
+- [x] One stored intent before any broker call. A repeated tap does not create a second intent. The ticket is filled from the call, the product starts from the channel preference when set, otherwise the call's product hint, otherwise MIS, and prices can be edited. Zerodha is not called. Orders lists those saved intents and their status. An operator can delete a proposed intent that was not sent, from Admin or from Orders, after asking first. The call stays
+- [x] Scanners channel row shows Preferences for the trader (default MIS/CNC or use call hint). Manage stays operator-only and opens Admin
 - [ ] Simulated fill and protection. A stop or target is active only after the broker says so
 - [ ] Positions show what the simulated broker reported
 
@@ -76,7 +77,7 @@ Done means the behavior is in the API or the app and covered by the Phase 1 test
 
 ### Phase 5 — Production readiness
 
-- [ ] One worker polls Mani's Telegram channels into the same scanner. The command and the Equity parser are in the repo. Polling waits until this worker has its own Telegram login
+- [x] One worker polls Mani's Telegram channels into the same scanner. The command and the Equity parser are in the repo. Vultr `quantivo-mobile-feed` has its own Telethon login (`TELEGRAM_*` + `/opt/quantivo-mobile/var/telegram_user.session`); Mani Equity feed kind is `telegram` for Equity Premium SEBI Reg. Operator login helpers are in `deploy/vultr/telegram-login.sh` (and OTP send/complete scripts)
 - [ ] One real broker behind the live-trading gate
 - [ ] Push notifications for new calls, fills, protection, and connection expiry
 - [x] Broker egress probe in `broker-gateway/`. It reports the outbound address and refuses an order. It has no database. The local API asks it over SSH for Zerodha's equity margin, and Account shows that amount. The probe does not store the access token. Live trading stays off
@@ -144,7 +145,7 @@ The home screen matches the review screen.
 
 ### Phase 5 — Production readiness
 
-- One worker polls Mani's Telegram channels and writes into the same scanner. `python -m app.feeds.worker` is that worker. It reads this database and does not hold a Telegram login until the operator sets one on that process.
+- One worker polls Mani's Telegram channels and writes into the same scanner. `python -m app.feeds.worker` is that worker. On Vultr Wave 2 it holds its own Telethon login and Mani Equity is configured as `telegram` for Equity Premium SEBI Reg.
 - One real broker, after its adapter is tested and the live-trading gate is explicitly opened.
 - Push notifications for new calls, fills, protection, and connection expiry.
 - The first production host is the Vultr pilot in Delhi NCR. Live trading stays off until the broker path and the regulatory checks for that path are done.

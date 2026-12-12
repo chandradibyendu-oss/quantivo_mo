@@ -43,6 +43,8 @@ export type SignalCard = {
   exchange: string;
   side: string;
   product_hint: "MIS" | "CNC";
+  channel_default_product?: "MIS" | "CNC" | null;
+  source_channel_id?: string | null;
   status: string;
   warning: string | null;
   executable: boolean;
@@ -253,11 +255,17 @@ export type FyersConfigOut = {
   detail: string;
 };
 
+export type BuyBroker = "fyers_connect" | "kite_publisher" | "fyers_api" | "kite_api";
+
 export type FyersBuyConfigOut = {
   buy_app_id: string;
   mode: "connect" | "api";
   configured: boolean;
   detail: string;
+  broker?: BuyBroker;
+  fyers_buy_app_id?: string;
+  kite_publisher_api_key?: string;
+  kite_key_from_trading_app?: boolean;
 };
 
 export type QuantivoDeskOut = {
@@ -324,6 +332,7 @@ export type TraderChannel = {
   name: string;
   segment: string;
   registered: boolean;
+  default_product?: "MIS" | "CNC" | null;
 };
 
 export type SignalListOut = {

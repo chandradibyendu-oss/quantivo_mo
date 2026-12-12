@@ -27,7 +27,12 @@ from app.modules.quotes.fyers import QuoteSource, read_last_prices
 from app.modules.risk.calculator import FUNDS_NOTE, calculate, formula_for, inputs_from_profile
 from app.modules.risk.models import RiskProfile
 from app.modules.risk.service import get_profile
-from app.modules.scanners.channels import list_scanner_channels, visible_channel_ids
+from app.modules.scanners.channels import (
+    default_product_for,
+    list_scanner_channels,
+    preference_map,
+    visible_channel_ids,
+)
 from app.modules.scanners.models import Scanner, ScannerProvider, SourceChannel
 from app.modules.signals.clocks import (
     CallClocks,
@@ -143,6 +148,9 @@ def _channel(db: Session, signal: Signal) -> SourceChannel:
     return channel
 
 
+_PREF_UNSET = object()
+
+
 def _card(
     db: Session,
     *,
@@ -154,6 +162,7 @@ def _card(
     clocks: CallClocks,
     profile: RiskProfile | None = None,
     channel: SourceChannel | None = None,
+    channel_default_product: object = _PREF_UNSET,
 ) -> SignalCard:
     status = derived_status(signal, now, clocks)
     guide, guide_label, guide_hint = guide_for(signal, now, clocks)
@@ -172,6 +181,10 @@ def _card(
     calculated = _quantivo_values(db, user_id, signal, profile)
     if channel is None:
         channel = _channel(db, signal)
+    if channel_default_product is _PREF_UNSET:
+        preferred = default_product_for(db, user_id=user_id, channel_id=channel.id)
+    else:
+        preferred = channel_default_product
     return SignalCard(
         id=signal.id,
         symbol=signal.symbol,
@@ -179,6 +192,8 @@ def _card(
         side=signal.side,
         timeframe=signal.timeframe,
         product_hint=signal.product_hint,
+        channel_default_product=preferred if preferred in {"MIS", "CNC"} else None,
+        source_channel_id=channel.id,
         status=status,
         stored_status=signal.status,
         warning=warning_for(status),
@@ -298,6 +313,11 @@ def list_signals(
     clocks = load_clocks(db)
     profile: RiskProfile | None = None
     channel_by_id = {channel.id: channel for channel in channels}
+    prefs = preference_map(
+        db,
+        user_id=user_id,
+        channel_ids=[channel.id for channel in channels],
+    )
     cards: list[SignalCard] = []
     hidden = 0
     for signal in rows:
@@ -319,6 +339,7 @@ def list_signals(
                 clocks=clocks,
                 profile=profile,
                 channel=channel_by_id.get(signal.source_channel_id),
+                channel_default_product=prefs.get(signal.source_channel_id, None),
             )
         )
     quote_feed, cards = _with_quotes(cards)

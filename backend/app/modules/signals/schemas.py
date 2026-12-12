@@ -53,6 +53,8 @@ class SignalCard(BaseModel):
     side: str
     timeframe: str
     product_hint: str
+    channel_default_product: Literal["MIS", "CNC"] | None = None
+    source_channel_id: UUID | None = None
     status: str
     stored_status: str
     warning: str | None

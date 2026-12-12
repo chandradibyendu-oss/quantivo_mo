@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
-  <title>Fyers Place</title>
+  <meta name="quantivo-buy-broker" content="__QUANTIVO_BUY_BROKER__" />
+  <title>Broker Place</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -132,15 +133,20 @@
       function parseSymbol(code) {
         var m = /^([A-Z]+):([A-Z0-9&-]+?)(?:-(EQ|SM))?$/.exec(code);
         if (!m) {
-          return { exchange: "", name: label || code };
+          return { exchange: "NSE", tradingsymbol: (label || code).toUpperCase(), name: label || code };
         }
-        return { exchange: m[1], name: label || m[2] };
+        return { exchange: m[1], tradingsymbol: m[2].toUpperCase(), name: label || m[2] };
       }
 
       if (!appId || !symbol || !(quantity >= 1)) {
         fail("Missing order details. Close and try again.");
         return;
       }
+
+      var brokerMeta = document.querySelector('meta[name="quantivo-buy-broker"]');
+      var broker = (params.get("broker") || (brokerMeta ? brokerMeta.getAttribute("content") : "") || "fyers_connect").trim().toLowerCase();
+      var isKite = broker === "kite_publisher";
+      var brokerName = isKite ? "Zerodha Kite" : "Fyers";
 
       var parsed = parseSymbol(symbol);
       var isLimit = orderType === "LIMIT";
@@ -150,6 +156,7 @@
       var ltpLabel = ltpRaw || "—";
       var isSell = side === "SELL";
 
+      document.title = brokerName + " Place";
       sideBadge.textContent = side;
       sideBadge.className = "side " + (isSell ? "sell" : "buy");
       place.className = isSell ? "sell" : "buy";
@@ -164,47 +171,77 @@
 
       place.textContent = (isSell ? "Place Sell" : "Place Buy") + " · " + quantity + " · " + prodLabel;
 
-      var script = document.createElement("script");
-      script.src = "https://api-connect-docs.fyers.in/fyers-lib.js";
-      script.async = true;
-      script.onerror = function () {
-        fail("Fyers Place could not load. Check the network and try again.");
-      };
-      script.onload = function () {
-        if (!window.Fyers) {
-          fail("Fyers Place is not available in this sheet.");
-          return;
+      var form = document.createElement("form");
+      form.method = "POST";
+      form.style.display = "none";
+
+      var orderPayload;
+      if (isKite) {
+        // Zerodha Kite Publisher offsite basket POST directly in the same WebView.
+        form.action = "https://kite.zerodha.com/connect/basket";
+        var kiteOrder = {
+          variety: "regular",
+          exchange: parsed.exchange || "NSE",
+          tradingsymbol: parsed.tradingsymbol,
+          transaction_type: side,
+          order_type: isLimit ? "LIMIT" : "MARKET",
+          quantity: quantity,
+          product: product === "CNC" ? "CNC" : "MIS",
+          readonly: false,
+        };
+        if (isLimit && isFinite(price) && price > 0) {
+          kiteOrder.price = price;
         }
-        window.Fyers.ready(function () {
-          try {
-            var fyers = new window.Fyers(appId);
-            fyers.add({
-              symbol: symbol,
-              quantity: quantity,
-              order_type: isLimit ? "LIMIT" : "MARKET",
-              transaction_type: side,
-              product: product === "CNC" ? "CNC" : "INTRADAY",
-              disclosed_quantity: 0,
-              price: isLimit && isFinite(price) ? price : 0,
-              validity: "DAY",
-            });
-            fyers.link("#place");
-            place.disabled = false;
-            status.className = "";
-            status.textContent = isSell
-              ? "Review the sell ticket, then tap Place Sell. Confirm in Fyers if asked."
-              : "Review the buy ticket, then tap Place Buy. Confirm in Fyers if asked.";
-            hint.textContent = "Order fields above are set from the scanner. Fyers Place cannot edit them.";
-            post({ type: "fyers_place_ready", side: side });
-            place.addEventListener("click", function () {
-              post({ type: "fyers_place_opened", side: side });
-            });
-          } catch (e) {
-            fail("Fyers Place could not start.");
-          }
-        });
-      };
-      document.body.appendChild(script);
+        orderPayload = [kiteOrder];
+      } else {
+        // Submit directly to Fyers Connect in the same WebView.
+        // fyers-lib.js uses window.open("", "Kite"), which Android WebView blocks silently.
+        form.action = "https://api-connect.fyers.in/redirection";
+        orderPayload = [
+          {
+            symbol: symbol,
+            quantity: quantity,
+            order_type: isLimit ? "LIMIT" : "MARKET",
+            transaction_type: side,
+            product: product === "CNC" ? "CNC" : "INTRADAY",
+            disclosed_quantity: 0,
+            price: isLimit && isFinite(price) ? price : 0,
+            validity: "DAY",
+          },
+        ];
+      }
+
+      var dataInput = document.createElement("input");
+      dataInput.type = "hidden";
+      dataInput.name = "data";
+      dataInput.value = JSON.stringify(orderPayload);
+      form.appendChild(dataInput);
+
+      var keyInput = document.createElement("input");
+      keyInput.type = "hidden";
+      keyInput.name = "api_key";
+      keyInput.value = appId;
+      form.appendChild(keyInput);
+
+      document.body.appendChild(form);
+
+      place.disabled = false;
+      status.className = "";
+      status.textContent = isSell
+        ? "Review the sell ticket, then tap Place Sell. Confirm in " + brokerName + " if asked."
+        : "Review the buy ticket, then tap Place Buy. Confirm in " + brokerName + " if asked.";
+      hint.textContent = isKite
+        ? "Opens Zerodha Kite basket in this sheet. Confirm with your Zerodha login."
+        : "Order fields above are set from the scanner. Fyers Place cannot edit them.";
+      post({ type: "fyers_place_ready", side: side });
+
+      place.addEventListener("click", function () {
+        place.disabled = true;
+        status.className = "";
+        status.textContent = "Opening " + brokerName + "…";
+        post({ type: "fyers_place_opened", side: side });
+        form.submit();
+      });
     })();
   </script>
 </body>
