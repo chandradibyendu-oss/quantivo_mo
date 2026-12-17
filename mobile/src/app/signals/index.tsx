@@ -1043,7 +1043,7 @@ const SignalRow = forwardRef<ViewInstance, SignalRowProps>(function SignalRow({
   const traded = priceLine(signal);
   const showBuy = Boolean(buyAppId) && eligibleFyersBuy(signal);
   const pdl = isPdlCall(signal);
-  const hideBuy = pdl && signal.side === "BUY";
+  const hideBuy = signal.side === "BUY";
   // Kept for non-PDL rows. On PDL almost every name shares Large cap · Intraday · Equity.
   const contextLine = [
     signal.cap_label,
@@ -1071,13 +1071,7 @@ const SignalRow = forwardRef<ViewInstance, SignalRowProps>(function SignalRow({
               <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0 }}>
                 {/* Wrapper View is required on Android so the symbol can use the row width. */}
                 <View style={{ flex: 1, minWidth: 0, marginRight: hideBuy ? 0 : 8 }}>
-                  <Text
-                    style={[ui.symbol, pdl ? { flexShrink: 1 } : null]}
-                    numberOfLines={1}
-                    ellipsizeMode={pdl ? undefined : "tail"}
-                    adjustsFontSizeToFit={pdl}
-                    minimumFontScale={pdl ? 0.62 : undefined}
-                  >
+                  <Text style={ui.symbol} numberOfLines={1}>
                     {signal.symbol}
                   </Text>
                 </View>

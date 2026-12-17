@@ -432,9 +432,13 @@ export function makeUi(colors: ColorTokens) {
       gap: 10,
     } satisfies ViewStyle,
     symbol: {
-      fontSize: 20,
+      // One size on every scanner row. 18px sits above the 15–16px price lines
+      // and still keeps a 10-character NSE ticker on one line beside quantity and Buy.
+      fontSize: 18,
+      lineHeight: 22,
       fontWeight: "700",
       color: colors.ink,
+      flexShrink: 1,
     } satisfies TextStyle,
     side: {
       flexShrink: 0,

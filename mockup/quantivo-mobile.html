@@ -210,7 +210,7 @@
       </div>
       <p class="fine">On Actionable, for every scanner, Today and Earlier group calls by the IST calendar day of the post. Earlier rows also say Earlier in the meta line. All stays one chronological list without day groups.</p>
       <p class="fine">While Home stays on the same scanner, channel, and Actionable or All view, a price refresh does not reorder the calls already listed. A new call is placed at the top, or at the top of Today or Earlier. The stock you are looking at stays in the same place on the screen, including the first row. Scroll up to see the new call. Switching scanner, channel, or view starts a fresh order.</p>
-      <p class="fine">Q Scanner and PDL Sweep hide BUY beside the symbol, because those calls are buys. An NSE cash ticker is at most 10 characters. Those rows keep the symbol on one line and use a size that fits that maximum. A SELL still shows. Mani's still shows Buy or Sell beside the symbol.</p>
+      <p class="fine">Every scanner list hides BUY beside the symbol. An NSE cash ticker is at most 10 characters. Those rows keep every symbol on one line at the same size. A SELL still shows beside the ticker.</p>
       <p class="fine">While this list is open, stored calls are read again every 5 seconds. The last traded price comes from one Fyers data socket on the server. A symbol with no recent tick reuses a quote for up to a minute. On a weekday from 09:15 to 15:30 IST a new Telegram post is stored about every 5 seconds. A buy missing its stop or target is completed from the next Telegram message when that message follows within 10 minutes.</p>
       <p class="fine">Last LTP is the last traded price from Fyers for an NSE cash symbol. During the cash session the same line says LTP. The price is green when it is above the previous close and red when it is below, with that percent beside it. These review figures are samples. The price is not the trigger and does not change quantity. A stop or a target on the wrong side of the buy moves by a power of ten when the current price shows a missing zero or a slipped decimal. When a post has a buy and is missing the stop or a target, that level says Waiting until the next message or a reply to the call supplies it. The row shows Trg, SL, the targets, and RR for the final target. A PDL Sweep row hides the Large cap · Intraday · Equity context line, keeps age and Sweep, puts LTP with from-entry on one line, and shows the desk's 7-day rate, target gain, and a 1.5R hit when that feed sends them. When a last price is on the row, the move from entry is that price against the trigger. The feed's saved percent is used only when the last price is not in. The percent beside Last LTP stays the move from the previous close. A light before the speaker says Live, Last, Slow, or Off for the Fyers price connection. Tapping it lists Prices, Zerodha, and Calls. A line under the bar names an adapter only when that connection is down. An NSE cash name also shows a size: Large cap, Mid cap, Small cap, Micro cap, or Penny. Those sizes follow the Nifty lists, and the saved copy is read again from NSE when it is older than one day. The final target is Last. T2 is shown only when a price sits between the first target and the last. The candlestick icon opens the session candles at 1 minute and 5 minutes. A finished minute is saved, and that day is not requested again. The minute still forming comes from the live price. Entry, Caution, Not valid, T1 trail, T2 trail, Final, and Stop are the price marks. The time on the chip is the minute of the one-minute bar. These review times are samples. A call that has touched the first target or the stop leaves Actionable, including Caution and a trail. A last price already through the first target or the stop leaves Actionable as well. That call is not an entry until a fresh call. Not valid, Final, and Stop leave too.</p>
       <p class="fine">On the list, Buy opens the broker place sheet. After a MIS buy, the follow-up is an MIS sell at the first target. After a CNC buy, the follow-up is a GTT single at that target; when the call has a stop, GTT OCO is optional. Publisher and Connect do not create the GTT for you — you confirm it on the broker. A CNC day sell is not used as a GTT.</p>
@@ -999,8 +999,9 @@
   color: inherit;
   padding: 12px 0;
 }
-#qm-app .signal .sym { font-size: 20px; font-weight: 700; flex: 0 0 auto; max-width: 100%; }
-#qm-app .signal.pdl .sym { white-space: nowrap; font-size: 17px; }
+#qm-app .signal .sym { font-size: 18px; line-height: 22px; font-weight: 700; flex: 0 1 auto; max-width: 100%; white-space: nowrap; }
+#qm-app .signal .symline { grid-column: 1; }
+#qm-app .signal .qty { grid-column: 2; grid-row: 1; align-self: start; }
 #qm-app .symline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 #qm-app .stars { color: #8a6a12; font-size: 13px; letter-spacing: 0.4px; }
 #qm-app .side { flex: 0 0 auto; font-size: 18px; font-weight: 700; }
@@ -1168,6 +1169,7 @@
     { symbol: "GODREJCP", scanner: "Q Scanner", sweep: "10:25", channel: "equity", horizon: "Intraday", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "MIS", trigger: 1120, stop: 1030, targets: [["T1", 1278]], ltp: 1126, change: 0.41, age: "4 min ago", ageMin: 4, stored: "active", stars: 4, starHint: "Sample 7-day rating. Not a market recommendation.", note: "Sample Q Scanner call. Not a market recommendation." },
     { symbol: "NIFTY 24500 CE", channel: "fno", horizon: "Intraday", segment: "F&O", exchange: "NFO", lot: 25, side: "BUY", product: "MIS", trigger: 180, stop: 150, targets: [["T1", 220]], age: "3 min ago", ageMin: 3, stored: "active", note: "Sample option call. The F&O channel writes this horizon as Intraday, not Intraday to 7 days." },
     { symbol: "RELIANCE", channel: "equity", horizon: "Short term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "MIS", trigger: 2450, stop: 2432, targets: [["T1", 2474], ["T2", 2490]], ltp: 2456, change: 0.85, age: "4 min ago", ageMin: 4, stored: "active", mark: { code: "entry", label: "Entry 10:06", title: "Sample minute. A one-minute candle closed through the trigger at this time." }, note: "Sample signal for development. Not a market recommendation." },
+    { symbol: "BAJAJFINSV", channel: "equity", horizon: "Intraday to 7 days", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "MIS", trigger: 1680, stop: 1645, targets: [["T1", 1732]], ltp: 1688, change: 0.38, age: "5 min ago", ageMin: 5, stored: "active", note: "Sample 10-character cash ticker. Not a market recommendation." },
     { symbol: "CRUDEOIL", channel: "commodity", horizon: "Positional", segment: "Commodity", exchange: "MCX", lot: 10, side: "BUY", product: "MIS", trigger: 6200, stop: 6150, targets: [["T1", 6300]], age: "8 min ago", ageMin: 8, stored: "active", note: "Sample commodity call. This channel calls the horizon Positional." },
     { symbol: "LT", channel: "equity", horizon: "Long term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 3640, stop: 3590, targets: [["T1", 3710]], ltp: 3652, change: 0.33, age: "12 min ago", ageMin: 12, stored: "active", mark: { code: "caution", label: "Caution 10:14", title: "Sample minute. The stop was touched and there is no entry yet." }, note: "Sample signal for development. Not a market recommendation." },
     { symbol: "SBIN", channel: "equity", horizon: "Long term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 820, stop: 808, targets: [["T1", 836]], ltp: 812, change: -0.18, age: "30 min ago", ageMin: 30, stored: "withdrawn", mark: { code: "not_valid", label: "Not valid", title: "Sample. The window ended with no one-minute close through the trigger." }, note: "Sample signal for development. Not a market recommendation." },
@@ -1533,7 +1535,7 @@
       var pinned = !!state.pins[signal.symbol];
       var saved = state.confirmed === signal.symbol;
       var why = pinned && saved ? "Pinned · Saved today" : saved ? "Saved today" : "Pinned";
-      var hideBuy = isPdlCall(signal) && signal.side === "BUY";
+      var hideBuy = signal.side === "BUY";
       row.appendChild(el("span", "sym", hideBuy ? signal.symbol : signal.symbol + " " + (signal.side === "BUY" ? "Buy" : "Sell")));
       row.appendChild(el("span", "sub", why + " · Mani's Channel"));
       if (pinned) {
@@ -1578,7 +1580,7 @@
       stars.title = signal.starHint || "The desk's 7-day target touch rating.";
       head.appendChild(stars);
     }
-    if (!(isPdlCall(signal) && signal.side === "BUY")) {
+    if (signal.side !== "BUY") {
       head.appendChild(document.createTextNode(" "));
       head.appendChild(side);
     }
