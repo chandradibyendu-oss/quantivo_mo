@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
 import { API_URL, api, ApiRequestError } from "@/api";
+import { kiteGttInjectScript } from "@/kiteGtt";
 import { shownTargets } from "@/targets";
 import { useTheme } from "@/theme";
 import type { BuyBroker, FyersBuyConfigOut, SignalCard } from "@/types";
@@ -161,6 +162,7 @@ export function FyersPlaceSheet({
   const [phase, setPhase] = useState<PlacePhase>("idle");
   const [active, setActive] = useState<PlaceOrder | null>(order);
   const [gttChoice, setGttChoice] = useState<GttChoice>("gtt_single");
+  const webRef = useRef<WebView>(null);
 
   useEffect(() => {
     setNote(null);
@@ -218,6 +220,7 @@ export function FyersPlaceSheet({
         {note ? <Text style={styles.note}>{note}</Text> : null}
         {step === "place" ? (
           <WebView
+            ref={webRef}
             key={`${active.side}-${active.sellMode ?? "buy"}-${active.price}-${active.quantity}`}
             source={{ uri: placeUrl(active) }}
             style={styles.web}
@@ -228,6 +231,14 @@ export function FyersPlaceSheet({
             domStorageEnabled
             startInLoadingState
             originWhitelist={["https://*"]}
+            injectedJavaScript={
+              isGttSell && isKite ? kiteGttInjectScript(active) : undefined
+            }
+            onLoadEnd={() => {
+              if (isGttSell && isKite) {
+                webRef.current?.injectJavaScript(kiteGttInjectScript(active));
+              }
+            }}
             onError={() => {
               setPhase("readyForSell");
               setNote(
@@ -264,7 +275,7 @@ export function FyersPlaceSheet({
                     active.side === "BUY"
                       ? `Read the ${brokerShort} confirmation above. Continue only after Buy succeeds.`
                       : isGttSell
-                        ? `Create the GTT on ${brokerShort} with the levels shown. Close when done.`
+                        ? `Kite opens the GTT form for ${order.label}. Change trigger, quantity, or price, then Place. Close when done.`
                         : `Read the ${brokerShort} confirmation above. Close when MIS Sell is done.`,
                   );
                 } else if (body.type === "fyers_place_ready") {
@@ -337,7 +348,7 @@ export function FyersPlaceSheet({
           <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
             <Text style={styles.footerHint}>
               {isGttSell
-                ? `When the GTT is set on ${brokerShort}, you can close this sheet.`
+                ? `When the GTT for ${order.label} is placed on ${brokerShort}, you can close this sheet.`
                 : `When ${brokerShort} confirms MIS Sell, you can close this sheet.`}
             </Text>
             <Pressable style={styles.buyBtnWide} onPress={onClose}>

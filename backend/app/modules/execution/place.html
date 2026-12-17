@@ -301,13 +301,14 @@
       status.className = "";
       if (isGtt) {
         status.textContent =
-          "Review the GTT levels, then open " + brokerName + " to create it. Quantivo does not place the GTT for you.";
+          "Review the GTT levels, then open the " + brokerName + " GTT form for " + parsed.name +
+          ". Quantivo does not place the GTT for you.";
         hint.textContent =
           intent === "gtt_oco"
             ? "OCO: sell at " + targetLabel + " " + priceLabel + " or " + stopLabel + " " + stopPrice +
-              ". Enter these on " + brokerName + " GTT. Not a CNC day sell."
+              ". The " + brokerName + " GTT form opens for this stock so you can set trigger, quantity, and price. Not a CNC day sell."
             : "Single: sell trigger at " + targetLabel + " " + priceLabel +
-              ". Enter this on " + brokerName + " GTT. Not a CNC day sell.";
+              ". The " + brokerName + " GTT form opens for this stock so you can set trigger, quantity, and price. Not a CNC day sell.";
       } else {
         status.textContent = isSell
           ? "Review the MIS sell ticket, then tap Place Sell. Confirm in " + brokerName + " if asked."
@@ -323,7 +324,7 @@
         status.className = "";
         post({ type: "fyers_place_opened", side: side });
         if (isGtt && gttOpenUrl) {
-          status.textContent = "Opening " + brokerName + " GTT…";
+          status.textContent = "Opening " + brokerName + " GTT form for " + parsed.name + "…";
           window.location.href = gttOpenUrl;
           return;
         }

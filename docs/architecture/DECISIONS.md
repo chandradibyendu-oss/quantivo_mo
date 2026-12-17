@@ -104,7 +104,7 @@ Challenges expire, older unused challenges are consumed when a new one is issued
 
 **Context.** After Buy, the sheet offered a regular LIMIT sell with the same product. CNC day sells are the wrong protection for delivery buys; traders expect GTT. MIS buys still need a same-day MIS exit at the target.
 
-**Decision.** After a confirmed Buy: MIS → MIS LIMIT sell at the first target, same quantity, via the existing Publisher/Connect place bridge (`intent=mis_sell`). CNC → GTT single at that target by default; when the call has a stop, the trader may choose GTT OCO. The place bridge shows a GTT ticket and opens the broker GTT/orders surface; it does not submit a CNC day sell as a stand-in for GTT. Quantivo still does not place or detect fills. Server-side Kite Connect GTT place is a later decision.
+**Decision.** After a confirmed Buy: MIS → MIS LIMIT sell at the first target, same quantity, via the existing Publisher/Connect place bridge (`intent=mis_sell`). CNC → GTT single at that target by default; when the call has a stop, the trader may choose GTT OCO. The place bridge shows a GTT ticket, then opens Kite’s GTT create form for the bought stock with sell trigger, quantity, and limit price filled; the trader can still edit those fields and Place. It does not submit a CNC day sell as a stand-in for GTT. Quantivo still does not place or detect fills. Server-side Kite Connect GTT place is a later decision.
 
 **Consequences.** CNC follow-ups are honest about trader confirmation on the broker. MIS path stays one-tap basket place. LIVE_TRADING stays off.
 
