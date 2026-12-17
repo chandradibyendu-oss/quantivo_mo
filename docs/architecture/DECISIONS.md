@@ -74,6 +74,42 @@ Challenges expire, older unused challenges are consumed when a new one is issued
 
 **Rejected.** Auto-clearing the refresh token on every network blip. Forcing an app restart to reach Sign in.
 
+## ADR-045 — Phone session stays up through access renewal races
+
+**Status:** Accepted.
+
+**Context.** Access lasts 15 minutes. Home polls every few seconds. When several calls hit 401 together, each tried to rotate the same refresh token. The first rotation succeeded; the next 401 cleared the saved session and forced OTP again during market hours.
+
+**Decision.** One in-flight refresh is shared by every waiter. Access is renewed about a minute before expiry and again when the app returns to the foreground. Closing the app keeps the refresh token on the device; reopen restores without OTP while the 30-day session is valid. Only logout, an explicit Sign in tap, or a true refused refresh ends it.
+
+**Consequences.** Traders stay signed in across the cash session and across app restarts. Stolen-refresh reuse still fails after rotation.
+
+**Rejected.** Lengthening access to hours. Skipping refresh rotation. Clearing the session on every network error.
+
+## ADR-046 — Fingerprint unlocks a saved session; OTP still opens it
+
+**Status:** Accepted.
+
+**Context.** Traders asked for fingerprint login. A biometric cannot prove the Indian mobile number to the server. REQ-ID-01 keeps OTP as registration and sign-in.
+
+**Decision.** After a normal OTP session, Settings can turn on Unlock with the phone's fingerprint or Face ID (`expo-local-authentication`). The preference stays in Secure Store on this device. While it is on, a cold start (process open with a saved session) shows Unlock until biometrics succeed. Switching away to another app and returning does not re-lock. Unlock does not call the API. "Sign in with phone code" clears the local session and returns to OTP. Fresh OTP verification does not re-prompt biometrics for that open. Web has no biometric control.
+
+**Consequences.** Traders get a fast device gate without weakening phone-number identity. Brief multitasking stays uninterrupted. A new APK/dev client is needed for the native module outside Expo Go's supported surface when the binary lacks the plugin.
+
+**Rejected.** Replacing OTP with biometrics. Re-locking on every background return. Server-side biometric templates. MPIN in this change.
+
+## ADR-047 — Post-buy sell follows product: MIS sell or CNC GTT
+
+**Status:** Accepted.
+
+**Context.** After Buy, the sheet offered a regular LIMIT sell with the same product. CNC day sells are the wrong protection for delivery buys; traders expect GTT. MIS buys still need a same-day MIS exit at the target.
+
+**Decision.** After a confirmed Buy: MIS → MIS LIMIT sell at the first target, same quantity, via the existing Publisher/Connect place bridge (`intent=mis_sell`). CNC → GTT single at that target by default; when the call has a stop, the trader may choose GTT OCO. The place bridge shows a GTT ticket and opens the broker GTT/orders surface; it does not submit a CNC day sell as a stand-in for GTT. Quantivo still does not place or detect fills. Server-side Kite Connect GTT place is a later decision.
+
+**Consequences.** CNC follow-ups are honest about trader confirmation on the broker. MIS path stays one-tap basket place. LIVE_TRADING stays off.
+
+**Rejected.** Faking GTT with a CNC day sell. Auto-placing GTT without trader confirmation. Replacing OTP or Buy product defaults.
+
 ## ADR-005 — Live trading cannot be enabled
 
 **Status:** Accepted
@@ -561,4 +597,28 @@ The home row is All, then each source channel by its display name. All is the ca
 **Consequences.** Registration and trading defaults stay on Scanners. Risk profile still owns capital, max risk, and the product allow-list. Admin does not edit trader preferences.
 
 **Rejected.** Putting MIS/CNC defaults only under Account → Settings. Overloading Manage with trader preferences. Forcing one global product for every scanner.
+
+## ADR-043 — Appearance is System, Light, or Dark on the device
+
+**Status:** Accepted.
+
+**Context.** Traders use the phone in bright and low light. The cream paper palette stays the brand default; some want a dark surface without a second product skin.
+
+**Decision.** Settings includes Appearance with System, Light, and Dark. System follows the phone. The choice is stored on this device only (Secure Store / local storage), not on the server. Dark keeps the same brand green on darker paper and cards. Status bar ink follows the resolved scheme.
+
+**Consequences.** Account → Settings shows Appearance above Sounds. A rebuild or Expo reload is needed to ship the control on installed APKs.
+
+**Rejected.** Server-side theme preference. Forcing dark as the default. A separate “night trading” theme with purple or glow accents.
+
+## ADR-044 — Actionable splits Today and Earlier by IST post day
+
+**Status:** Accepted.
+
+**Context.** Mani’s Short and Long clocks leave multi-day names on Actionable beside today’s posts. A quiet “2 days ago” under the row is easy to miss before Buy.
+
+**Decision.** On Actionable, for every scanner and channel filter, the phone groups calls by the IST calendar day of `published_at`: Today first, then Earlier. Each group has a header and count; Earlier rows also say Earlier in the meta line. Theme tokens style the headers in light and dark. All remains one chronological list without day groups. Grouping is client-side; Actionable rules are unchanged.
+
+**Consequences.** Traders see the day boundary before quantity or Buy. Q Scanner uses the same chrome.
+
+**Rejected.** Mani-only styling. Hiding Earlier from Actionable. Extra Today/Earlier filter chips. Server-side section payloads.
 

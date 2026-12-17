@@ -270,7 +270,7 @@ export function OrderTicket({ signal }: { signal: SignalDetail }) {
             keyboardType="number-pad"
             inputMode="numeric"
             accessibilityLabel="Quantity"
-            style={[ui.input, { fontSize: 28, fontWeight: "700", marginBottom: 6 }]}
+            style={[ui.input, ui.qtyInput, { fontSize: 28, fontWeight: "700", marginBottom: 6, minHeight: 52, textAlign: "left", paddingHorizontal: 14 }]}
           />
           {amounts ? (
             <Text style={ui.meta}>

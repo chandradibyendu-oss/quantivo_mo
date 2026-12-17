@@ -71,6 +71,10 @@ export default function SignInScreen() {
     <SafeAreaView style={ui.screen}>
       <Text style={ui.title}>Sign in</Text>
       <Text style={ui.lead}>Use your Indian mobile number. A one-time code opens the session.</Text>
+      <Text style={ui.meta}>
+        That phone session stays for 30 days. Closing the app and opening it again does not ask for another phone code.
+        In Settings you can require fingerprint or Face ID when you open Quantivo from closed; switching apps does not ask again. Sign out ends the session.
+      </Text>
       <Text style={ui.label}>Mobile number</Text>
       <TextInput
         style={ui.input}

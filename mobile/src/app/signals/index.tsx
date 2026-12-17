@@ -1,7 +1,16 @@
 import * as SecureStore from "expo-secure-store";
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  Platform,
+  Pressable,
+  ScrollView,
+  SectionList,
+  Text,
+  View,
+} from "react-native";
 
 import { api, ApiRequestError } from "@/api";
 import { quoteTone } from "@/quote";
@@ -19,8 +28,66 @@ import { ChartMark } from "@/marks";
 import { hearCalls, SoundMark, toggleScannerMute, unlockSound, useSound } from "@/sound";
 import { AppShell } from "@/shell";
 import { ErrorWithSignIn } from "@/signInLink";
+import { useTheme } from "@/theme";
 import type { BuyBroker, ScannerOut, SignalCard, SignalListOut, TraderChannel, WatchPin } from "@/types";
 import { colors, ui } from "@/ui";
+
+type DaySection = {
+  key: "today" | "earlier";
+  title: string;
+  hint: string;
+  data: SignalCard[];
+  total?: number;
+};
+
+function istDayKey(iso: string, nowMs: number = Date.now()): string {
+  const value = Date.parse(iso);
+  const stamp = Number.isFinite(value) ? value : nowMs;
+  return new Date(stamp).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+}
+
+function todayIstKey(nowMs: number = Date.now()): string {
+  return new Date(nowMs).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+}
+
+function splitByIstDay(signals: SignalCard[], nowMs: number = Date.now()): {
+  today: SignalCard[];
+  earlier: SignalCard[];
+} {
+  const todayKey = todayIstKey(nowMs);
+  const today: SignalCard[] = [];
+  const earlier: SignalCard[] = [];
+  for (const signal of signals) {
+    if (istDayKey(signal.published_at, nowMs) === todayKey) {
+      today.push(signal);
+    } else {
+      earlier.push(signal);
+    }
+  }
+  return { today, earlier };
+}
+
+function actionableSections(signals: SignalCard[], nowMs: number = Date.now()): DaySection[] {
+  const { today, earlier } = splitByIstDay(signals, nowMs);
+  const sections: DaySection[] = [];
+  if (today.length > 0) {
+    sections.push({
+      key: "today",
+      title: "Today",
+      hint: "Posted on this IST trading day.",
+      data: today,
+    });
+  }
+  if (earlier.length > 0) {
+    sections.push({
+      key: "earlier",
+      title: "Earlier",
+      hint: "Still actionable, posted on a prior IST day — check the date before Buy.",
+      data: earlier,
+    });
+  }
+  return sections;
+}
 
 function ageLabel(publishedAt: string): string {
   const minutes = Math.max(0, Math.round((Date.now() - Date.parse(publishedAt)) / 60000));
@@ -38,7 +105,12 @@ function ageLabel(publishedAt: string): string {
   if (days < 7) {
     return days === 1 ? "1 day ago" : `${days} days ago`;
   }
-  return new Date(publishedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  return new Date(publishedAt).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
 }
 
 const SCANNER_KEY = "quantivo.scanner";
@@ -432,176 +504,247 @@ export default function SignalListScreen() {
       ? feed.signals.length
       : Math.max(0, feed.signals.length - feed.hidden_non_actionable)
     : 0;
-  const rows = allRows.slice(0, shownFor === listKey ? shown : PAGE);
+  const daySplit = view === "actionable" ? splitByIstDay(allRows) : null;
+  const orderedRows =
+    daySplit != null ? [...daySplit.today, ...daySplit.earlier] : allRows;
+  const visibleCap = shownFor === listKey ? shown : PAGE;
+  const rows = orderedRows.slice(0, visibleCap);
+  const sections =
+    view === "actionable"
+      ? actionableSections(rows).map((section) => {
+          const total =
+            section.key === "today" ? (daySplit?.today.length ?? 0) : (daySplit?.earlier.length ?? 0);
+          return { ...section, total };
+        })
+      : [];
+
+  const listHeader = (
+    <View>
+      {!scanner ? <Text style={ui.meta}>Loading the catalogue</Text> : null}
+      {feedNotice(feed?.feed_mode) ? <Text style={ui.meta}>{feedNotice(feed?.feed_mode)}</Text> : null}
+      {error ? <ErrorWithSignIn message={error} /> : null}
+      {needsActivation ? (
+        <View style={ui.card}>
+          <Text style={ui.rowTitle}>{scanner.name}</Text>
+          <Text style={ui.meta}>{scanner.description}</Text>
+          <Text style={ui.meta}>
+            Catalogue price {scanner.price_inr ? `₹${scanner.price_inr}` : "not listed"}{" "}
+            {scanner.billing_frequency ?? ""}. Activation does not create a payment.
+          </Text>
+          <Pressable style={[ui.primary, { marginTop: 14, cursor: "pointer" }]} disabled={busy} onPress={activate}>
+            <Text style={ui.primaryText}>{busy ? "Activating…" : "Activate"}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {feed && channels.length === 0 ? (
+        <Text style={[ui.lead, { marginTop: 12 }]}>No channels yet.</Text>
+      ) : null}
+      {feed && channels.length > 0 ? (
+        <>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={ui.tabRow}>
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: channel === "all" }}
+              style={[ui.tab, channel === "all" ? ui.tabOn : null]}
+              onPress={() => chooseChannel("all")}
+            >
+              <Text style={channel === "all" ? ui.tabTextOn : ui.tabText}>All</Text>
+            </Pressable>
+            {channels.map((item) => (
+              <Pressable
+                key={item.id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: channel === item.id }}
+                style={[ui.tab, channel === item.id ? ui.tabOn : null]}
+                onPress={() => chooseChannel(item.id)}
+              >
+                <Text style={channel === item.id ? ui.tabTextOn : ui.tabText}>{item.name}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <View style={ui.viewBar} accessibilityRole="tablist">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Actionable calls, ${actionableCount}`}
+              accessibilityState={{ selected: view === "actionable" }}
+              style={[ui.viewSegment, view === "actionable" ? ui.viewSegmentOn : null]}
+              onPress={() => chooseView("actionable")}
+            >
+              <Text style={view === "actionable" ? ui.viewTextOn : ui.viewText}>
+                Actionable
+                <Text style={ui.viewCount}> · {actionableCount.toLocaleString("en-IN")}</Text>
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                feed.hidden_non_actionable === 0
+                  ? "All calls"
+                  : `All calls, ${feed.hidden_non_actionable} closed`
+              }
+              accessibilityState={{ selected: view === "all" }}
+              style={[ui.viewSegment, ui.viewDivider, view === "all" ? ui.viewSegmentOn : null]}
+              onPress={() => chooseView("all")}
+            >
+              <Text style={view === "all" ? ui.viewTextOn : ui.viewText}>
+                All
+                {feed.hidden_non_actionable > 0 ? (
+                  <Text style={ui.viewCount}> · {feed.hidden_non_actionable.toLocaleString("en-IN")}</Text>
+                ) : null}
+              </Text>
+            </Pressable>
+          </View>
+          {channel === "all" && feed.omitted_channels && feed.omitted_channels.length > 0 ? (
+            <Text style={ui.meta}>
+              Not registered for {feed.omitted_channels.join(", ")}. Those calls are left out of All.
+            </Text>
+          ) : null}
+          {priceNote && feed.quote_feed === "unconfigured" ? (
+            <View style={ui.note}>
+              <Text style={ui.noteText}>
+                Last traded price, and the entry and exit time, need a Fyers app. The trigger on each call is the
+                scanner's price.
+              </Text>
+              <Pressable
+                style={ui.noteClose}
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss price note"
+                onPress={() => setPriceNote(false)}
+              >
+                <Text style={{ fontSize: 18, color: colors.ink }}>×</Text>
+              </Pressable>
+            </View>
+          ) : null}
+          {feed.quote_feed === "unavailable" ? (
+            <Text style={ui.meta}>Last traded price could not be read from Fyers.</Text>
+          ) : null}
+        </>
+      ) : null}
+    </View>
+  );
+
+  const listFooter =
+    feed && channels.length > 0 ? (
+      <View>
+        {feed.registration_required ? (
+          <View style={ui.card}>
+            <Text style={ui.rowTitle}>You are not registered for {feed.selected_channel_name}</Text>
+            <Text style={ui.meta}>
+              This channel's calls stay hidden until you register. Registration does not create a payment.
+            </Text>
+            <Pressable
+              style={[ui.primary, { marginTop: 14, cursor: "pointer" }]}
+              disabled={busy}
+              onPress={() => register(true)}
+            >
+              <Text style={ui.primaryText}>{busy ? "Saving…" : "Register for this channel"}</Text>
+            </Pressable>
+          </View>
+        ) : feed.signals.length === 0 ? (
+          <Text style={ui.lead}>
+            {feed.feed_mode === "telegram_pending"
+              ? "Sample calls are hidden. Set this worker's Telegram login to load history and new posts."
+              : feed.feed_mode === "telegram" || feed.feed_mode === "http_api"
+                ? "No channel calls in this view yet."
+                : "No calls in this view."}
+          </Text>
+        ) : null}
+        {shown < orderedRows.length ? (
+          <Text style={ui.meta}>
+            Showing {shown.toLocaleString("en-IN")} of {orderedRows.length.toLocaleString("en-IN")}. Scroll for more.
+          </Text>
+        ) : null}
+        {channel !== "all" && !feed.registration_required && channels.length > 1 ? (
+          <Pressable style={[ui.ghost, { cursor: "pointer" }]} disabled={busy} onPress={() => register(false)}>
+            <Text style={ui.ghostText}>Leave this channel</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    ) : undefined;
+
+  function renderSignal({ item }: { item: SignalCard }) {
+    return (
+      <SignalRow
+        signal={item}
+        earlier={
+          view === "actionable" && istDayKey(item.published_at) !== todayIstKey()
+        }
+        pinned={pins.has(`${item.exchange}:${item.symbol}`)}
+        onPin={() => void togglePin(item)}
+        buyAppId={fyersBuy.config?.configured ? fyersBuy.config.buy_app_id : ""}
+        buyMode={fyersBuy.config?.mode ?? "connect"}
+        buyBroker={fyersBuy.config?.broker}
+        onBuyOpen={setPlaceOrder}
+      />
+    );
+  }
+
+  function onListScroll(event: {
+    nativeEvent: {
+      contentOffset: { y: number };
+      contentSize: { height: number };
+      layoutMeasurement: { height: number };
+    };
+  }) {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const nearEnd = contentOffset.y + layoutMeasurement.height > contentSize.height - 320;
+    if (contentOffset.y > 80 && nearEnd && shown < orderedRows.length) {
+      setShown(Math.min(shown + PAGE, orderedRows.length));
+    }
+  }
+
+  const listProps = {
+    style: { flex: 1 } as const,
+    initialNumToRender: 12,
+    maxToRenderPerBatch: 8,
+    windowSize: 5,
+    scrollEventThrottle: 200,
+    onScroll: onListScroll,
+    contentContainerStyle: { paddingHorizontal: 16, paddingBottom: 28 },
+    ListHeaderComponent: listHeader,
+    ListFooterComponent: listFooter,
+  };
 
   return (
     <AppShell title={scanner?.name ?? "Home"} heading={scannerHeading}>
       <FyersPlaceSheet order={placeOrder} onClose={() => setPlaceOrder(null)} />
-      <FlatList
-        style={{ flex: 1 }}
-        data={rows}
-        keyExtractor={(signal) => signal.id}
-        renderItem={({ item }) => (
-          <SignalRow
-            signal={item}
-            pinned={pins.has(`${item.exchange}:${item.symbol}`)}
-            onPin={() => void togglePin(item)}
-            buyAppId={fyersBuy.config?.configured ? fyersBuy.config.buy_app_id : ""}
-            buyMode={fyersBuy.config?.mode ?? "connect"}
-            buyBroker={fyersBuy.config?.broker}
-            onBuyOpen={setPlaceOrder}
-          />
-        )}
-        initialNumToRender={12}
-        maxToRenderPerBatch={8}
-        windowSize={5}
-        scrollEventThrottle={200}
-        onScroll={(event) => {
-          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-          const nearEnd = contentOffset.y + layoutMeasurement.height > contentSize.height - 320;
-          if (contentOffset.y > 80 && nearEnd && shown < allRows.length) {
-            setShown(Math.min(shown + PAGE, allRows.length));
-          }
-        }}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 28 }}
-        ListHeaderComponent={
-          <View>
-            {!scanner ? <Text style={ui.meta}>Loading the catalogue</Text> : null}
-            {feedNotice(feed?.feed_mode) ? <Text style={ui.meta}>{feedNotice(feed?.feed_mode)}</Text> : null}
-            {error ? <ErrorWithSignIn message={error} /> : null}
-            {needsActivation ? (
-              <View style={ui.card}>
-                <Text style={ui.rowTitle}>{scanner.name}</Text>
-                <Text style={ui.meta}>{scanner.description}</Text>
-                <Text style={ui.meta}>
-                  Catalogue price {scanner.price_inr ? `₹${scanner.price_inr}` : "not listed"}{" "}
-                  {scanner.billing_frequency ?? ""}. Activation does not create a payment.
-                </Text>
-                <Pressable style={[ui.primary, { marginTop: 14, cursor: "pointer" }]} disabled={busy} onPress={activate}>
-                  <Text style={ui.primaryText}>{busy ? "Activating…" : "Activate"}</Text>
-                </Pressable>
-              </View>
-            ) : null}
-            {feed && channels.length === 0 ? (
-              <Text style={[ui.lead, { marginTop: 12 }]}>No channels yet.</Text>
-            ) : null}
-            {feed && channels.length > 0 ? (
-              <>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={ui.tabRow}>
-                  <Pressable
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: channel === "all" }}
-                    style={[ui.tab, channel === "all" ? ui.tabOn : null]}
-                    onPress={() => chooseChannel("all")}
-                  >
-                    <Text style={channel === "all" ? ui.tabTextOn : ui.tabText}>All</Text>
-                  </Pressable>
-                  {channels.map((item) => (
-                    <Pressable
-                      key={item.id}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: channel === item.id }}
-                      style={[ui.tab, channel === item.id ? ui.tabOn : null]}
-                      onPress={() => chooseChannel(item.id)}
-                    >
-                      <Text style={channel === item.id ? ui.tabTextOn : ui.tabText}>{item.name}</Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-                <View style={ui.viewBar} accessibilityRole="tablist">
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Actionable calls, ${actionableCount}`}
-                    accessibilityState={{ selected: view === "actionable" }}
-                    style={[ui.viewSegment, view === "actionable" ? ui.viewSegmentOn : null]}
-                    onPress={() => chooseView("actionable")}
-                  >
-                    <Text style={view === "actionable" ? ui.viewTextOn : ui.viewText}>
-                      Actionable
-                      <Text style={ui.viewCount}> · {actionableCount.toLocaleString("en-IN")}</Text>
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      feed.hidden_non_actionable === 0
-                        ? "All calls"
-                        : `All calls, ${feed.hidden_non_actionable} closed`
-                    }
-                    accessibilityState={{ selected: view === "all" }}
-                    style={[ui.viewSegment, ui.viewDivider, view === "all" ? ui.viewSegmentOn : null]}
-                    onPress={() => chooseView("all")}
-                  >
-                    <Text style={view === "all" ? ui.viewTextOn : ui.viewText}>
-                      All
-                      {feed.hidden_non_actionable > 0 ? (
-                        <Text style={ui.viewCount}> · {feed.hidden_non_actionable.toLocaleString("en-IN")}</Text>
-                      ) : null}
-                    </Text>
-                  </Pressable>
-                </View>
-                {channel === "all" && feed.omitted_channels && feed.omitted_channels.length > 0 ? (
-                  <Text style={ui.meta}>Not registered for {feed.omitted_channels.join(", ")}. Those calls are left out of All.</Text>
-                ) : null}
-                {priceNote && feed.quote_feed === "unconfigured" ? (
-                  <View style={ui.note}>
-                    <Text style={ui.noteText}>
-                      Last traded price, and the entry and exit time, need a Fyers app. The trigger on each call is the scanner's price.
-                    </Text>
-                    <Pressable
-                      style={ui.noteClose}
-                      accessibilityRole="button"
-                      accessibilityLabel="Dismiss price note"
-                      onPress={() => setPriceNote(false)}
-                    >
-                      <Text style={{ fontSize: 18, color: colors.ink }}>×</Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-                {feed.quote_feed === "unavailable" ? (
-                  <Text style={ui.meta}>Last traded price could not be read from Fyers.</Text>
-                ) : null}
-              </>
-            ) : null}
-          </View>
-        }
-        ListFooterComponent={
-          feed && channels.length > 0 ? (
-            <View>
-              {feed.registration_required ? (
-                <View style={ui.card}>
-                  <Text style={ui.rowTitle}>You are not registered for {feed.selected_channel_name}</Text>
-                  <Text style={ui.meta}>This channel's calls stay hidden until you register. Registration does not create a payment.</Text>
-                  <Pressable
-                    style={[ui.primary, { marginTop: 14, cursor: "pointer" }]}
-                    disabled={busy}
-                    onPress={() => register(true)}
-                  >
-                    <Text style={ui.primaryText}>{busy ? "Saving…" : "Register for this channel"}</Text>
-                  </Pressable>
-                </View>
-              ) : feed.signals.length === 0 ? (
-                <Text style={ui.lead}>
-                  {feed.feed_mode === "telegram_pending"
-                    ? "Sample calls are hidden. Set this worker's Telegram login to load history and new posts."
-                    : feed.feed_mode === "telegram" || feed.feed_mode === "http_api"
-                      ? "No channel calls in this view yet."
-                      : "No calls in this view."}
-                </Text>
-              ) : null}
-              {shown < allRows.length ? (
-                <Text style={ui.meta}>Showing {shown.toLocaleString("en-IN")} of {allRows.length.toLocaleString("en-IN")}. Scroll for more.</Text>
-              ) : null}
-              {channel !== "all" && !feed.registration_required && channels.length > 1 ? (
-                <Pressable style={[ui.ghost, { cursor: "pointer" }]} disabled={busy} onPress={() => register(false)}>
-                  <Text style={ui.ghostText}>Leave this channel</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : undefined
-        }
-      />
+      {view === "actionable" && sections.length > 0 ? (
+        <SectionList
+          {...listProps}
+          sections={sections}
+          keyExtractor={(signal) => signal.id}
+          renderItem={renderSignal}
+          renderSectionHeader={({ section }) => (
+            <DayBand
+              title={section.title}
+              count={section.total ?? section.data.length}
+              hint={section.hint}
+            />
+          )}
+          stickySectionHeadersEnabled={false}
+        />
+      ) : (
+        <FlatList
+          {...listProps}
+          data={rows}
+          keyExtractor={(signal) => signal.id}
+          renderItem={renderSignal}
+        />
+      )}
     </AppShell>
+  );
+}
+
+function DayBand({ title, count, hint }: { title: string; count: number; hint: string }) {
+  useTheme();
+  return (
+    <View accessibilityRole="header">
+      <View style={ui.dayBand}>
+        <Text style={ui.dayBandTitle}>{title}</Text>
+        <Text style={ui.dayBandCount}>{count.toLocaleString("en-IN")}</Text>
+      </View>
+      <Text style={ui.dayBandHint}>{hint}</Text>
+    </View>
   );
 }
 
@@ -668,6 +811,7 @@ function finalTargetRr(signal: SignalCard): string | null {
 
 function SignalRow({
   signal,
+  earlier,
   pinned,
   onPin,
   buyAppId,
@@ -676,6 +820,7 @@ function SignalRow({
   onBuyOpen,
 }: {
   signal: SignalCard;
+  earlier?: boolean;
   pinned: boolean;
   onPin: () => void;
   buyAppId: string;
@@ -683,6 +828,7 @@ function SignalRow({
   buyBroker?: BuyBroker;
   onBuyOpen: (order: PlaceOrder) => void;
 }) {
+  useTheme();
   const sideColor = signal.side === "SELL" ? colors.sell : colors.buy;
   const traded = priceLine(signal);
   const showBuy = Boolean(buyAppId) && eligibleFyersBuy(signal);
@@ -710,12 +856,15 @@ function SignalRow({
       <Link href={`/signals/${signal.id}`} asChild>
         <Pressable style={{ flex: 1, cursor: "pointer" }}>
           <View style={ui.callTop}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "nowrap" }}>
-                <Text style={ui.symbol} numberOfLines={1}>
-                  {signal.symbol}
-                </Text>
-                <Text style={[ui.side, { color: sideColor, flexShrink: 0 }]}>{signal.side}</Text>
+            <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0 }}>
+                {/* Wrapper View is required on Android so the symbol can shrink and ellipsize. */}
+                <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
+                  <Text style={ui.symbol} numberOfLines={1} ellipsizeMode="tail">
+                    {signal.symbol}
+                  </Text>
+                </View>
+                <Text style={[ui.side, { color: sideColor }]}>{signal.side}</Text>
               </View>
               <View style={{ marginTop: 4, alignSelf: "flex-start" }}>
                 <GuideMark code={signal.guide} label={signal.guide_label} hint={signal.guide_hint} />
@@ -735,7 +884,8 @@ function SignalRow({
               {signal.hit_rate != null ? <Text style={ui.callMeta}>{signal.hit_rate}% in 7 days</Text> : null}
             </View>
           ) : null}
-          <Text style={ui.callMeta}>
+          <Text style={[ui.callMeta, earlier ? { fontWeight: "700", color: colors.warn } : null]}>
+            {earlier ? "Earlier · " : null}
             {!pdl && contextLine ? `${contextLine} · ` : null}
             {ageLabel(signal.published_at)}
             {signal.sweep_time ? ` · Sweep ${signal.sweep_time}` : ""}

@@ -85,7 +85,7 @@ export default function AccountScreen() {
               meta={brokerWord ? `Zerodha · ${brokerWord}` : "Zerodha"}
               onPress={() => router.push("/account/broker")}
             />
-            <Row title="Settings" meta="Sounds and voice" onPress={() => router.push("/settings")} />
+            <Row title="Settings" meta="Appearance, unlock, sounds, and voice" onPress={() => router.push("/settings")} />
             {admin ? <Row title="Admin" meta="Feeds and scanners" onPress={() => router.push("/admin")} /> : null}
             <View style={{ marginTop: 18, borderTopWidth: 1, borderTopColor: colors.line }}>
               <Row title="Sign out" danger onPress={() => router.push("/account/sign-out")} />

@@ -6,7 +6,7 @@
     "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -15,7 +15,13 @@
       "expo-status-bar",
       "expo-secure-store",
       "expo-updates",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Quantivo uses Face ID to unlock your saved session on this phone."
+        }
+      ]
     ],
     "updates": {
       "url": "https://u.expo.dev/b5a93664-0b07-4f45-ad63-1e18526f5190",
@@ -24,11 +30,15 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.quantivo.mobile"
+      "bundleIdentifier": "com.quantivo.mobile",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Quantivo uses Face ID to unlock your saved session on this phone."
+      }
     },
     "android": {
       "package": "com.quantivo.mobile",
       "versionCode": 3,
+      "permissions": ["USE_BIOMETRIC", "USE_FINGERPRINT"],
       "adaptiveIcon": {
         "backgroundColor": "#f4f1ea",
         "foregroundImage": "./assets/android-icon-foreground.png",

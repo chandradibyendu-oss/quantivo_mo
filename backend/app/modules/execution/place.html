@@ -40,6 +40,7 @@
     }
     .side.buy { background: #e8f3ff; color: #1d4ed8; }
     .side.sell { background: #fde8e8; color: #b91c1c; }
+    .side.gtt { background: #f3ebe0; color: #6d4e12; }
     .instrument { font-size: 18px; font-weight: 800; }
     .exchange { font-size: 13px; color: #626b78; font-weight: 600; margin-left: 6px; }
     .grid { display: grid; grid-template-columns: 1fr 1fr; }
@@ -50,6 +51,7 @@
     }
     .cell:nth-child(2n) { border-right: 0; }
     .cell:nth-last-child(-n+2) { border-bottom: 0; }
+    .cell.wide { grid-column: 1 / -1; border-right: 0; }
     .label {
       display: block;
       font-size: 12px;
@@ -72,12 +74,13 @@
     }
     #place.buy { background: #0d5c48; }
     #place.sell { background: #8d2b2b; }
+    #place.gtt { background: #6d4e12; }
     #place:disabled { opacity: 0.5; }
     .hint { margin-top: 10px; font-size: 13px; color: #626b78; line-height: 1.35; }
   </style>
 </head>
 <body>
-  <p id="status">Loading Fyers…</p>
+  <p id="status">Loading…</p>
   <div class="ticket" id="ticket" hidden>
     <div class="ticket-head">
       <span class="side" id="sideBadge">BUY</span>
@@ -86,13 +89,13 @@
         <span class="exchange" id="exch"></span>
       </div>
     </div>
-    <div class="grid">
+    <div class="grid" id="grid">
       <div class="cell"><span class="label">Qty</span><span class="value" id="qty">—</span></div>
-      <div class="cell"><span class="label">Price</span><span class="value" id="px">—</span></div>
+      <div class="cell"><span class="label" id="pxLabel">Price</span><span class="value" id="px">—</span></div>
       <div class="cell"><span class="label">LTP</span><span class="value" id="ltp">—</span></div>
       <div class="cell"><span class="label">Type</span><span class="value" id="otype">—</span></div>
       <div class="cell"><span class="label">Prod</span><span class="value" id="prod">—</span></div>
-      <div class="cell"><span class="label">Val</span><span class="value" id="val">DAY</span></div>
+      <div class="cell"><span class="label" id="valLabel">Val</span><span class="value" id="val">DAY</span></div>
     </div>
   </div>
   <button id="place" type="button" disabled>Place</button>
@@ -106,14 +109,19 @@
       var orderType = (params.get("order_type") || "MARKET").toUpperCase();
       var product = (params.get("product") || "INTRADAY").toUpperCase();
       var price = Number(params.get("price") || "0");
+      var stopPrice = Number(params.get("stop_price") || "0");
       var ltpRaw = (params.get("ltp") || "").trim();
       var label = (params.get("label") || "").trim();
+      var targetLabel = (params.get("target_label") || "Target").trim() || "Target";
+      var stopLabel = (params.get("stop_label") || "SL").trim() || "SL";
       var side = (params.get("side") || "BUY").toUpperCase() === "SELL" ? "SELL" : "BUY";
+      var intent = (params.get("intent") || (side === "SELL" ? "mis_sell" : "buy")).toLowerCase();
       var status = document.getElementById("status");
       var place = document.getElementById("place");
       var ticket = document.getElementById("ticket");
       var hint = document.getElementById("hint");
       var sideBadge = document.getElementById("sideBadge");
+      var grid = document.getElementById("grid");
 
       function post(payload) {
         try {
@@ -143,41 +151,97 @@
         return;
       }
 
+      if (["buy", "mis_sell", "gtt_single", "gtt_oco"].indexOf(intent) < 0) {
+        fail("Unknown place intent. Close and try again.");
+        return;
+      }
+      if (intent === "buy" && side !== "BUY") {
+        fail("Buy intent requires a BUY side.");
+        return;
+      }
+      if (intent !== "buy" && side !== "SELL") {
+        fail("Sell intent requires a SELL side.");
+        return;
+      }
+      if (intent === "mis_sell" && product === "CNC") {
+        fail("MIS sell cannot use CNC. Use GTT after a CNC buy.");
+        return;
+      }
+      if ((intent === "gtt_single" || intent === "gtt_oco") && product !== "CNC") {
+        fail("GTT follow-up is only for CNC buys.");
+        return;
+      }
+      if (intent === "gtt_oco" && !(isFinite(stopPrice) && stopPrice > 0)) {
+        fail("GTT OCO needs a stop price from the call.");
+        return;
+      }
+
       var brokerMeta = document.querySelector('meta[name="quantivo-buy-broker"]');
       var broker = (params.get("broker") || (brokerMeta ? brokerMeta.getAttribute("content") : "") || "fyers_connect").trim().toLowerCase();
       var isKite = broker === "kite_publisher";
       var brokerName = isKite ? "Zerodha Kite" : "Fyers";
+      var isGtt = intent === "gtt_single" || intent === "gtt_oco";
 
       var parsed = parseSymbol(symbol);
       var isLimit = orderType === "LIMIT";
-      var prodLabel = product === "CNC" ? "CNC" : "MIS";
-      var typeLabel = isLimit ? "LIMIT" : "MARKET";
+      var prodLabel = isGtt ? "CNC · GTT" : product === "CNC" ? "CNC" : "MIS";
+      var typeLabel = isGtt
+        ? intent === "gtt_oco" ? "GTT OCO" : "GTT Single"
+        : isLimit ? "LIMIT" : "MARKET";
       var priceLabel = isLimit && isFinite(price) && price > 0 ? String(price) : "0";
       var ltpLabel = ltpRaw || "—";
       var isSell = side === "SELL";
 
       document.title = brokerName + " Place";
-      sideBadge.textContent = side;
-      sideBadge.className = "side " + (isSell ? "sell" : "buy");
-      place.className = isSell ? "sell" : "buy";
+      sideBadge.textContent = isGtt ? (intent === "gtt_oco" ? "GTT OCO" : "GTT") : side;
+      sideBadge.className = "side " + (isGtt ? "gtt" : isSell ? "sell" : "buy");
+      place.className = isGtt ? "gtt" : isSell ? "sell" : "buy";
       document.getElementById("name").textContent = parsed.name;
       document.getElementById("exch").textContent = parsed.exchange;
       document.getElementById("qty").textContent = String(quantity);
+      document.getElementById("pxLabel").textContent = isGtt ? targetLabel : "Price";
       document.getElementById("px").textContent = priceLabel;
       document.getElementById("ltp").textContent = ltpLabel;
       document.getElementById("otype").textContent = typeLabel;
       document.getElementById("prod").textContent = prodLabel;
+      document.getElementById("valLabel").textContent = isGtt ? "Kind" : "Val";
+      document.getElementById("val").textContent = isGtt
+        ? intent === "gtt_oco" ? "OCO" : "Single"
+        : "DAY";
+
+      if (isGtt && intent === "gtt_oco" && isFinite(stopPrice) && stopPrice > 0) {
+        var stopCell = document.createElement("div");
+        stopCell.className = "cell wide";
+        stopCell.innerHTML =
+          '<span class="label">' + stopLabel + " (OCO lower)</span>" +
+          '<span class="value">' + String(stopPrice) + "</span>";
+        grid.appendChild(stopCell);
+      }
+
       ticket.hidden = false;
 
-      place.textContent = (isSell ? "Place Sell" : "Place Buy") + " · " + quantity + " · " + prodLabel;
+      if (isGtt) {
+        place.textContent =
+          (intent === "gtt_oco" ? "Open GTT OCO on " : "Open GTT Single on ") + brokerName;
+      } else {
+        place.textContent = (isSell ? "Place Sell" : "Place Buy") + " · " + quantity + " · " + prodLabel;
+      }
 
       var form = document.createElement("form");
       form.method = "POST";
       form.style.display = "none";
 
       var orderPayload;
-      if (isKite) {
-        // Zerodha Kite Publisher offsite basket POST directly in the same WebView.
+      var gttOpenUrl = null;
+
+      if (isGtt) {
+        // Publisher / Connect cannot create GTT. Open the broker GTT surface; trader confirms levels.
+        if (isKite) {
+          gttOpenUrl = "https://kite.zerodha.com/orders/gtt";
+        } else {
+          gttOpenUrl = "https://trade.fyers.in/";
+        }
+      } else if (isKite) {
         form.action = "https://kite.zerodha.com/connect/basket";
         var kiteOrder = {
           variety: "regular",
@@ -193,9 +257,15 @@
           kiteOrder.price = price;
         }
         orderPayload = [kiteOrder];
+        var kiteRedirect = "__QUANTIVO_KITE_REDIRECT__";
+        if (kiteRedirect && kiteRedirect.indexOf("http") === 0) {
+          var redirectInput = document.createElement("input");
+          redirectInput.type = "hidden";
+          redirectInput.name = "redirect_url";
+          redirectInput.value = kiteRedirect;
+          form.appendChild(redirectInput);
+        }
       } else {
-        // Submit directly to Fyers Connect in the same WebView.
-        // fyers-lib.js uses window.open("", "Kite"), which Android WebView blocks silently.
         form.action = "https://api-connect.fyers.in/redirection";
         orderPayload = [
           {
@@ -211,35 +281,53 @@
         ];
       }
 
-      var dataInput = document.createElement("input");
-      dataInput.type = "hidden";
-      dataInput.name = "data";
-      dataInput.value = JSON.stringify(orderPayload);
-      form.appendChild(dataInput);
+      if (!isGtt) {
+        var dataInput = document.createElement("input");
+        dataInput.type = "hidden";
+        dataInput.name = "data";
+        dataInput.value = JSON.stringify(orderPayload);
+        form.appendChild(dataInput);
 
-      var keyInput = document.createElement("input");
-      keyInput.type = "hidden";
-      keyInput.name = "api_key";
-      keyInput.value = appId;
-      form.appendChild(keyInput);
+        var keyInput = document.createElement("input");
+        keyInput.type = "hidden";
+        keyInput.name = "api_key";
+        keyInput.value = appId;
+        form.appendChild(keyInput);
 
-      document.body.appendChild(form);
+        document.body.appendChild(form);
+      }
 
       place.disabled = false;
       status.className = "";
-      status.textContent = isSell
-        ? "Review the sell ticket, then tap Place Sell. Confirm in " + brokerName + " if asked."
-        : "Review the buy ticket, then tap Place Buy. Confirm in " + brokerName + " if asked.";
-      hint.textContent = isKite
-        ? "Opens Zerodha Kite basket in this sheet. Confirm with your Zerodha login."
-        : "Order fields above are set from the scanner. Fyers Place cannot edit them.";
+      if (isGtt) {
+        status.textContent =
+          "Review the GTT levels, then open " + brokerName + " to create it. Quantivo does not place the GTT for you.";
+        hint.textContent =
+          intent === "gtt_oco"
+            ? "OCO: sell at " + targetLabel + " " + priceLabel + " or " + stopLabel + " " + stopPrice +
+              ". Enter these on " + brokerName + " GTT. Not a CNC day sell."
+            : "Single: sell trigger at " + targetLabel + " " + priceLabel +
+              ". Enter this on " + brokerName + " GTT. Not a CNC day sell.";
+      } else {
+        status.textContent = isSell
+          ? "Review the MIS sell ticket, then tap Place Sell. Confirm in " + brokerName + " if asked."
+          : "Review the buy ticket, then tap Place Buy. Confirm in " + brokerName + " if asked.";
+        hint.textContent = isKite
+          ? "Opens Zerodha Kite basket in this sheet. Confirm with your Zerodha login."
+          : "Order fields above are set from the scanner. Fyers Place cannot edit them.";
+      }
       post({ type: "fyers_place_ready", side: side });
 
       place.addEventListener("click", function () {
         place.disabled = true;
         status.className = "";
-        status.textContent = "Opening " + brokerName + "…";
         post({ type: "fyers_place_opened", side: side });
+        if (isGtt && gttOpenUrl) {
+          status.textContent = "Opening " + brokerName + " GTT…";
+          window.location.href = gttOpenUrl;
+          return;
+        }
+        status.textContent = "Opening " + brokerName + "…";
         form.submit();
       });
     })();

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Back from Zerodha</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 24px 20px;
+      background: #f4f1ea;
+      color: #1c2430;
+    }
+    h1 { font-size: 22px; margin: 0 0 10px; }
+    p { font-size: 15px; line-height: 1.45; color: #3a4450; margin: 0 0 8px; }
+    .warn { color: #8d2b2b; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1 id="title">Back from Zerodha</h1>
+  <p id="status">Quantivo does not place or confirm fills. Check Orders on Kite if you need proof.</p>
+  <p id="hint" class="warn"></p>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var status = (params.get("status") || "").trim().toLowerCase();
+      var title = document.getElementById("title");
+      var line = document.getElementById("status");
+      var hint = document.getElementById("hint");
+      if (status === "cancelled") {
+        title.textContent = "Zerodha cancelled";
+        line.textContent = "The basket was closed without a successful place. Do not tap Buy confirmed unless you placed the order on Kite.";
+        hint.textContent = "Close this sheet and try again in market hours if you still want the trade.";
+      } else if (status === "success" || status === "completed") {
+        title.textContent = "Basket closed";
+        line.textContent =
+          "Zerodha returned success for the basket session. That is not a fill receipt — market-closed or rejected orders can still end here.";
+        hint.textContent = "Only continue to Place Sell if you saw the order accepted on Kite. Otherwise Close / skip sell.";
+      } else if (status) {
+        title.textContent = "Back from Zerodha";
+        line.textContent = "Zerodha returned status “" + status + "”. Confirm on Kite before placing sell.";
+      } else {
+        title.textContent = "Back from Zerodha";
+        line.textContent =
+          "The basket sheet closed. Quantivo cannot see whether Buy executed — check Kite Orders. Outside market hours a place usually does not fill.";
+        hint.textContent = "Use Done / skip sell unless you know Buy went through.";
+      }
+      try {
+        if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+          window.ReactNativeWebView.postMessage(
+            JSON.stringify({ type: "fyers_place_opened", side: "BUY", kite_status: status || null }),
+          );
+        }
+      } catch (e) {}
+    })();
+  </script>
+</body>
+</html>

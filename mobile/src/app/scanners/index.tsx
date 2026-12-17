@@ -172,31 +172,24 @@ export default function ScannersScreen() {
                             : "Product follows each call"}
                         </Text>
                       </View>
-                      <Pressable
-                        style={[ui.chip, channel.registered ? ui.chipOn : null]}
-                        disabled={busy === channel.id}
-                        onPress={() => setRegistered(channel, !channel.registered)}
-                      >
-                        <Text style={channel.registered ? ui.chipTextOn : ui.chipText}>
-                          {channel.registered ? "Registered" : "Register"}
-                        </Text>
-                      </Pressable>
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "flex-end" }}>
+                        <Pressable
+                          style={ui.chip}
+                          onPress={() => router.push(`/scanners/${channel.id}/preferences`)}
+                        >
+                          <Text style={ui.chipText}>Preferences</Text>
+                        </Pressable>
+                        <Pressable
+                          style={[ui.chip, channel.registered ? ui.chipOn : null]}
+                          disabled={busy === channel.id}
+                          onPress={() => setRegistered(channel, !channel.registered)}
+                        >
+                          <Text style={channel.registered ? ui.chipTextOn : ui.chipText}>
+                            {channel.registered ? "Registered" : "Register"}
+                          </Text>
+                        </Pressable>
+                      </View>
                     </View>
-                    <Pressable
-                      onPress={() => router.push(`/scanners/${channel.id}/preferences`)}
-                      style={{
-                        alignSelf: "flex-start",
-                        borderWidth: 2,
-                        borderColor: colors.ink,
-                        borderRadius: 999,
-                        paddingHorizontal: 14,
-                        minHeight: 40,
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <Text style={{ color: colors.ink, fontSize: 16, fontWeight: "800" }}>Preferences</Text>
-                    </Pressable>
                   </View>
                 ))
               : null}

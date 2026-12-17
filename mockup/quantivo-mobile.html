@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Quantivo</title>
 </head>
 <body>
@@ -75,6 +76,7 @@
     <section data-screen="number">
       <h2>Sign in</h2>
       <p class="lead">Use your Indian mobile number. A one-time code opens the session.</p>
+      <p class="fine">That phone session stays for 30 days. Closing the app and opening it again does not ask for another phone code. In Settings you can require fingerprint or Face ID when you open Quantivo from closed; switching apps does not ask again. Sign out ends the session.</p>
       <p class="fine" data-signed-out hidden>You are signed out.</p>
       <label class="field">Mobile number
         <span class="phone-row"><span class="cc">+91</span><input data-mobile inputmode="numeric" autocomplete="tel" value="9845011220"></span>
@@ -198,8 +200,10 @@
         <p class="warn" data-locked-copy></p>
         <button type="button" class="primary" data-action="register-channel">Register for this channel</button>
       </div>
+      <p class="fine">On Actionable, for every scanner, Today and Earlier group calls by the IST calendar day of the post. Earlier rows also say Earlier in the meta line. All stays one chronological list without day groups.</p>
       <p class="fine">While this list is open, stored calls are read again every 5 seconds. The last traded price comes from one Fyers data socket on the server. A symbol with no recent tick reuses a quote for up to a minute. On a weekday from 09:15 to 15:30 IST a new Telegram post is stored about every 5 seconds. A buy missing its stop or target is completed from the next Telegram message when that message follows within 10 minutes.</p>
       <p class="fine">Last LTP is the last traded price from Fyers for an NSE cash symbol. During the cash session the same line says LTP. The price is green when it is above the previous close and red when it is below, with that percent beside it. These review figures are samples. The price is not the trigger and does not change quantity. A stop or a target on the wrong side of the buy moves by a power of ten when the current price shows a missing zero or a slipped decimal. When a post has a buy and is missing the stop or a target, that level says Waiting until the next message or a reply to the call supplies it. The row shows Trg, SL, the targets, and RR for the final target. A PDL Sweep row hides the Large cap · Intraday · Equity context line, keeps age and Sweep, puts LTP with from-entry on one line, and shows the desk's 7-day rate, target gain, and a 1.5R hit when that feed sends them. When a last price is on the row, the move from entry is that price against the trigger. The feed's saved percent is used only when the last price is not in. The percent beside Last LTP stays the move from the previous close. A light before the speaker says Live, Last, Slow, or Off for the Fyers price connection. Tapping it lists Prices, Zerodha, and Calls. A line under the bar names an adapter only when that connection is down. An NSE cash name also shows a size: Large cap, Mid cap, Small cap, Micro cap, or Penny. Those sizes follow the Nifty lists, and the saved copy is read again from NSE when it is older than one day. The final target is Last. T2 is shown only when a price sits between the first target and the last. The candlestick icon opens the session candles at 1 minute and 5 minutes. A finished minute is saved, and that day is not requested again. The minute still forming comes from the live price. Entry, Caution, Not valid, T1 trail, T2 trail, Final, and Stop are the price marks. The time on the chip is the minute of the one-minute bar. These review times are samples. A call that has touched the first target or the stop leaves Actionable, including Caution and a trail. A last price already through the first target or the stop leaves Actionable as well. That call is not an entry until a fresh call. Not valid, Final, and Stop leave too.</p>
+      <p class="fine">On the list, Buy opens the broker place sheet. After a MIS buy, the follow-up is an MIS sell at the first target. After a CNC buy, the follow-up is a GTT single at that target; when the call has a stop, GTT OCO is optional. Publisher and Connect do not create the GTT for you — you confirm it on the broker. A CNC day sell is not used as a GTT.</p>
       <p class="fine">A signal is not an order. Nothing is sent unless you confirm it, and this build does not send orders.</p>
     </section>
     <section data-screen="detail" hidden>
@@ -242,7 +246,7 @@
       <button type="button" class="account-row" data-action="go" data-go="account-profile"><span><strong>Profile</strong><small data-account-profile></small></span><span aria-hidden="true">›</span></button>
       <button type="button" class="account-row" data-action="go" data-go="account-risk"><span><strong>Risk</strong><small data-account-risk></small></span><span aria-hidden="true">›</span></button>
       <button type="button" class="account-row" data-action="go" data-go="account-broker"><span><strong>Broker</strong><small data-account-broker-summary>Zerodha · Not signed in</small></span><span aria-hidden="true">›</span></button>
-      <button type="button" class="account-row" data-action="go" data-go="settings"><span><strong>Settings</strong><small>Sounds and voice</small></span><span aria-hidden="true">›</span></button>
+      <button type="button" class="account-row" data-action="go" data-go="settings"><span><strong>Settings</strong><small>Appearance, unlock, sounds, and voice</small></span><span aria-hidden="true">›</span></button>
       <button type="button" class="account-row" data-action="go" data-go="admin"><span><strong>Admin</strong><small>Feeds and scanners</small></span><span aria-hidden="true">›</span></button>
       <button type="button" class="account-row danger" data-action="go" data-go="account-signout"><span><strong>Sign out</strong></span><span aria-hidden="true">›</span></button>
     </section>
@@ -304,6 +308,16 @@
     </section>
     <section data-screen="settings" hidden>
       <h2>Settings</h2>
+      <h3>Appearance</h3>
+      <p class="meta">Light, dark, or match the phone. The choice stays on this device.</p>
+      <div class="choice">
+        <button type="button" data-action="set-theme" data-theme="system">System</button>
+        <button type="button" data-action="set-theme" data-theme="light">Light</button>
+        <button type="button" data-action="set-theme" data-theme="dark">Dark</button>
+      </div>
+      <h3>Unlock</h3>
+      <p class="meta">Use fingerprint or Face ID when you open Quantivo from closed. Switching to another app does not ask again. The phone number code is still required the first time, and after Sign out.</p>
+      <div class="sound-row"><span>Fingerprint</span><button type="button" class="switch" data-action="biometric" aria-pressed="false" aria-label="Fingerprint unlock"></button></div>
       <h3>Sounds</h3>
       <p class="meta">A new actionable call is spoken while the list is open. The speaker at the top right turns every scanner off. The speaker beside a scanner name turns that scanner off.</p>
       <div class="sound-row"><span>All scanners</span><button type="button" class="switch" data-action="sound" aria-label="All scanners"></button></div>
@@ -554,13 +568,17 @@
   width: 100%;
   box-sizing: border-box;
   border: 1px solid light-dark(#d4cbbd, #3a342c);
-  background: light-dark(#fffdf8, #1c1914);
+  background: light-dark(#d8d2c6, #4a433a);
   color: light-dark(#1c1914, #f3efe6);
   border-radius: 12px;
   padding: 12px 12px;
   font: inherit;
   font-weight: 550;
   font-size: 1rem;
+}
+#qm-app input[data-quantity] {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 #qm-app .phone-row { display: flex; gap: 8px; align-items: center; }
 #qm-app .cc {
@@ -940,6 +958,25 @@
 }
 #qm-app .row-actions { margin: 12px 0; }
 #qm-app .row-actions .ghost { width: auto; margin: 0; padding: 8px 12px; }
+#qm-app .day-band {
+  margin: 14px 0 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: light-dark(#efe8dc, #2a2620);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+#qm-app .day-band strong { font-size: 15px; font-weight: 800; }
+#qm-app .day-band span { font-size: 13px; font-weight: 700; color: light-dark(#5c564c, #a39a8c); }
+#qm-app .day-band-hint {
+  margin: 2px 0 6px;
+  font-size: 13px;
+  line-height: 17px;
+  color: light-dark(#5c564c, #a39a8c);
+}
+#qm-app .signal .sub.earlier { font-weight: 700; color: light-dark(#6d4e12, #e0c07a); }
 #qm-app .signal {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -1124,7 +1161,8 @@
     { symbol: "HDFCBANK", channel: "equity", horizon: "Intraday to 7 days", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "MIS", trigger: 1650, stop: 1635, targets: [["T1", 1675], ["T2", 1690]], ltp: 1644, change: -0.61, age: "45 min ago", ageMin: 45, stored: "active", mark: { code: "t1_trail", label: "T1 trail 10:31", title: "Sample minute. T1 was touched and a later target remains." }, note: "Sample signal for development. Not a market recommendation." },
     { symbol: "INFY", channel: "equity", horizon: "Short term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "MIS", trigger: 1850, stop: 1832, targets: [["T1", 1874], ["T2", 1890], ["T3", 1910]], ltp: 1861, change: 1.12, age: "3 hr ago", ageMin: 180, stored: "expired", mark: { code: "t2_trail", label: "T2 trail 12:05", title: "Sample minute. T2 was touched and a later target remains." }, note: "Sample signal for development. Not a market recommendation." },
     { symbol: "ITC", channel: "equity", horizon: "Short term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 480, stop: 470, targets: [["T1", 492]], ltp: 493, change: 1.48, age: "2 hr ago", ageMin: 120, stored: "active", mark: { code: "final", label: "Final 11:40", title: "Sample minute. The last target was touched. That is the exit." }, note: "Sample signal for development. Not a market recommendation." },
-    { symbol: "TITAN", channel: "equity", horizon: "Long term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 3400, stop: 3360, targets: [["T1", 3480]], ltp: 3355, change: -1.32, age: "2 hr ago", ageMin: 120, stored: "active", mark: { code: "stop", label: "Stop 11:52", title: "Sample minute. The stop was touched after entry. That is the exit." }, note: "Sample signal for development. Not a market recommendation." }
+    { symbol: "TITAN", channel: "equity", horizon: "Long term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 3400, stop: 3360, targets: [["T1", 3480]], ltp: 3355, change: -1.32, age: "2 hr ago", ageMin: 120, stored: "active", mark: { code: "stop", label: "Stop 11:52", title: "Sample minute. The stop was touched after entry. That is the exit." }, note: "Sample signal for development. Not a market recommendation." },
+    { symbol: "ASIANPAINT", channel: "equity", horizon: "Long term", segment: "Equity", cap: "Large cap", exchange: "NSE", lot: 1, side: "BUY", product: "CNC", trigger: 2880, stop: 2820, targets: [["T1", 2980]], ltp: 2894, change: 0.41, age: "2 days ago", ageMin: 2880, stored: "active", note: "Sample earlier Long term call still on Actionable. Not a market recommendation." }
   ];
   var warnings = {
     stale: "This signal is stale. Quantivo will not treat it as executable.",
@@ -1162,6 +1200,7 @@
     linksOpen: false,
     scannerMuted: {},
     voice: "Microsoft David",
+    theme: "system",
     menuOpen: false,
     risk: { capital: "50000", maxRisk: "500", maxQty: "500", exposure: "200000", mis: true, cnc: true, basis: "risk", tradeAmount: "" },
     errors: { number: "", code: "", risk: "" }
@@ -1490,79 +1529,118 @@
     });
   }
 
+  function isEarlierDay(signal) {
+    return typeof signal.ageMin === "number" && signal.ageMin >= 1440;
+  }
+
+  function paintDayBand(host, title, count, hint) {
+    var band = el("div", "day-band");
+    band.appendChild(el("strong", null, title));
+    band.appendChild(el("span", null, String(count)));
+    host.appendChild(band);
+    host.appendChild(el("p", "day-band-hint", hint));
+  }
+
+  function paintSignalRow(host, signal, earlier) {
+    var status = derived(signal);
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "signal";
+    button.setAttribute("data-action", "open-signal");
+    button.setAttribute("data-symbol", signal.symbol);
+    var name = el("span", "sym", signal.symbol);
+    var side = el("span", "side " + (signal.side === "BUY" ? "buy" : "sell"), signal.side === "BUY" ? "Buy" : "Sell");
+    var head = el("span", "symline");
+    head.appendChild(name);
+    if (typeof signal.stars === "number" && signal.stars >= 1 && signal.stars <= 5) {
+      var filled = Math.max(0, Math.min(5, signal.stars));
+      var stars = el("span", "stars", "★★★★★".slice(0, filled) + "☆☆☆☆☆".slice(0, 5 - filled));
+      stars.title = signal.starHint || "The desk's 7-day target touch rating.";
+      head.appendChild(stars);
+    }
+    head.appendChild(document.createTextNode(" "));
+    head.appendChild(side);
+    head.appendChild(guideMark(signal, status));
+    var context = capBit(signal) + signal.horizon + " · " + channelLabel(signal.channel) + " · " + signal.exchange + " · lot " + signal.lot;
+    var ageSweep = signal.age + (signal.sweep ? " · Sweep " + signal.sweep : "");
+    var metaText = (earlier ? "Earlier · " : "") + (isPdlCall(signal) ? ageSweep : context + " · " + ageSweep);
+    var meta = el("span", earlier ? "sub earlier" : "sub", metaText);
+    button.appendChild(head);
+    button.appendChild(meta);
+    if (signal.segment === "Equity") {
+      var quoteLine = el("span", "meta");
+      quoteLine.appendChild(ltpBits(signal));
+      if (signal.fromEntry) quoteLine.appendChild(document.createTextNode(" · from entry " + signal.fromEntry + "%"));
+      button.appendChild(quoteLine);
+    }
+    var levels = el("span", "meta");
+    levels.appendChild(document.createTextNode(
+      "Trg " + price(signal.trigger) + " · SL " + price(signal.stop) +
+      shownTargets(signal.targets).map(function (target) { return " · " + target.label + " " + price(target.price); }).join("") +
+      finalRiskReward(signal)
+    ));
+    button.appendChild(levels);
+    var quoted = quote(signal);
+    var qty = el("span", "qty");
+    if (status === "active" && quoted.ok) {
+      qty.appendChild(el("span", "qty-num", String(quoted.quantity)));
+      qty.appendChild(document.createTextNode(" qty"));
+    } else if (status === "active") {
+      qty.textContent = "No qty";
+    }
+    button.appendChild(qty);
+    var pin = document.createElement("button");
+    pin.type = "button";
+    pin.className = "chart-link";
+    pin.setAttribute("data-action", "pin");
+    pin.setAttribute("data-symbol", signal.symbol);
+    pin.setAttribute("aria-pressed", state.pins[signal.symbol] ? "true" : "false");
+    pin.setAttribute("aria-label", (state.pins[signal.symbol] ? "Remove " : "Pin ") + signal.symbol);
+    pin.textContent = state.pins[signal.symbol] ? "Unpin" : "Pin";
+    if (signal.segment === "Equity") {
+      var row = el("div", "signal-row");
+      row.appendChild(button);
+      row.appendChild(pin);
+      row.appendChild(chartButton(signal.symbol));
+      host.appendChild(row);
+    } else {
+      button.appendChild(pin);
+      host.appendChild(button);
+    }
+  }
+
   function paintList(host) {
     host.replaceChildren();
-    var shown = 0;
+    var today = [];
+    var earlier = [];
+    var flat = [];
     signals.forEach(function (signal) {
       var status = derived(signal);
       if (!inView(signal)) return;
       if (!state.includeClosed && (status !== "active" || priceClosed(signal))) return;
-      shown += 1;
-      var button = document.createElement("button");
-      button.type = "button";
-      button.className = "signal";
-      button.setAttribute("data-action", "open-signal");
-      button.setAttribute("data-symbol", signal.symbol);
-      var name = el("span", "sym", signal.symbol);
-      var side = el("span", "side " + (signal.side === "BUY" ? "buy" : "sell"), signal.side === "BUY" ? "Buy" : "Sell");
-      var head = el("span", "symline");
-      head.appendChild(name);
-      if (typeof signal.stars === "number" && signal.stars >= 1 && signal.stars <= 5) {
-        var filled = Math.max(0, Math.min(5, signal.stars));
-        var stars = el("span", "stars", "★★★★★".slice(0, filled) + "☆☆☆☆☆".slice(0, 5 - filled));
-        stars.title = signal.starHint || "The desk's 7-day target touch rating.";
-        head.appendChild(stars);
-      }
-      head.appendChild(document.createTextNode(" "));
-      head.appendChild(side);
-      head.appendChild(guideMark(signal, status));
-      var context = capBit(signal) + signal.horizon + " · " + channelLabel(signal.channel) + " · " + signal.exchange + " · lot " + signal.lot;
-      var ageSweep = signal.age + (signal.sweep ? " · Sweep " + signal.sweep : "");
-      var meta = el("span", "sub", isPdlCall(signal) ? ageSweep : context + " · " + ageSweep);
-      button.appendChild(head);
-      button.appendChild(meta);
-      if (signal.segment === "Equity") {
-        var quoteLine = el("span", "meta");
-        quoteLine.appendChild(ltpBits(signal));
-        if (signal.fromEntry) quoteLine.appendChild(document.createTextNode(" · from entry " + signal.fromEntry + "%"));
-        button.appendChild(quoteLine);
-      }
-      var levels = el("span", "meta");
-      levels.appendChild(document.createTextNode(
-        "Trg " + price(signal.trigger) + " · SL " + price(signal.stop) +
-        shownTargets(signal.targets).map(function (target) { return " · " + target.label + " " + price(target.price); }).join("") +
-        finalRiskReward(signal)
-      ));
-      button.appendChild(levels);
-      var quoted = quote(signal);
-      var qty = el("span", "qty");
-      if (status === "active" && quoted.ok) {
-        qty.appendChild(el("span", "qty-num", String(quoted.quantity)));
-        qty.appendChild(document.createTextNode(" qty"));
-      } else if (status === "active") {
-        qty.textContent = "No qty";
-      }
-      button.appendChild(qty);
-      var pin = document.createElement("button");
-      pin.type = "button";
-      pin.className = "chart-link";
-      pin.setAttribute("data-action", "pin");
-      pin.setAttribute("data-symbol", signal.symbol);
-      pin.setAttribute("aria-pressed", state.pins[signal.symbol] ? "true" : "false");
-      pin.setAttribute("aria-label", (state.pins[signal.symbol] ? "Remove " : "Pin ") + signal.symbol);
-      pin.textContent = state.pins[signal.symbol] ? "Unpin" : "Pin";
-      if (signal.segment === "Equity") {
-        var row = el("div", "signal-row");
-        row.appendChild(button);
-        row.appendChild(pin);
-        row.appendChild(chartButton(signal.symbol));
-        host.appendChild(row);
+      if (!state.includeClosed) {
+        if (isEarlierDay(signal)) earlier.push(signal);
+        else today.push(signal);
       } else {
-        button.appendChild(pin);
-        host.appendChild(button);
+        flat.push(signal);
       }
     });
-    if (!shown) host.appendChild(el("p", "fine", "No actionable calls in this channel."));
+    if (!state.includeClosed) {
+      if (today.length) {
+        paintDayBand(host, "Today", today.length, "Posted on this IST trading day.");
+        today.forEach(function (signal) { paintSignalRow(host, signal, false); });
+      }
+      if (earlier.length) {
+        paintDayBand(host, "Earlier", earlier.length, "Still actionable, posted on a prior IST day — check the date before Buy.");
+        earlier.forEach(function (signal) { paintSignalRow(host, signal, true); });
+      }
+      if (!today.length && !earlier.length) {
+        host.appendChild(el("p", "fine", "No actionable calls in this channel."));
+      }
+      return;
+    }
+    flat.forEach(function (signal) { paintSignalRow(host, signal, false); });
+    if (!flat.length) host.appendChild(el("p", "fine", "No actionable calls in this channel."));
   }
 
   function paintDetail(host) {
@@ -2128,6 +2206,16 @@
     }
     if (action === "set-voice") {
       state.voice = button.getAttribute("data-voice");
+      paint();
+      return;
+    }
+    if (action === "set-theme") {
+      state.theme = button.getAttribute("data-theme") || "system";
+      if (state.theme === "light" || state.theme === "dark") {
+        document.documentElement.style.colorScheme = state.theme;
+      } else {
+        document.documentElement.style.colorScheme = "";
+      }
       paint();
       return;
     }

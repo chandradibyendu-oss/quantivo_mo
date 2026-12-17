@@ -6,6 +6,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { useAuth } from "@/auth";
 import { useLinks } from "@/links";
 import { SoundMark, toggleMuted, unlockSound, useSound } from "@/sound";
+import { useTheme } from "@/theme";
 import { colors, ui } from "@/ui";
 
 type Item = {
@@ -41,8 +42,17 @@ export function AppShell({
   const path = usePathname();
   const insets = useSafeAreaInsets();
   const sound = useSound();
+  const theme = useTheme();
   const links = useLinks(Boolean(userId));
   const showTabs = Boolean(userId) && !path.startsWith("/signals/");
+  const bannerBg =
+    links.light === "amber"
+      ? theme.resolved === "dark"
+        ? "#2e2818"
+        : "#F3E6C8"
+      : theme.resolved === "dark"
+        ? "#321818"
+        : "#F6E4E1";
 
   useEffect(() => {
     if (typeof document === "undefined") {
@@ -126,7 +136,7 @@ export function AppShell({
         <View
           style={[
             ui.liveStrip,
-            { backgroundColor: links.light === "amber" ? "#F3E6C8" : "#F6E4E1" },
+            { backgroundColor: bannerBg },
           ]}
         >
           <Pressable
