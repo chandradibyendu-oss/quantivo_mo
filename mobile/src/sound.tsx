@@ -2,7 +2,7 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-aud
 import * as SecureStore from "expo-secure-store";
 import * as Speech from "expo-speech";
 import { useEffect, useState } from "react";
-import { Platform, View } from "react-native";
+import { Platform, Vibration, View } from "react-native";
 
 import { colors } from "@/ui";
 
@@ -12,6 +12,7 @@ export type SoundPrefs = {
   muted: boolean;
   scanners: string[];
   voice: string;
+  vibrate: boolean;
 };
 
 export type DeviceVoice = {
@@ -25,6 +26,8 @@ export type SpokenCall = {
   id: string;
   symbol: string;
   side: string;
+  guide?: string;
+  scanner_name?: string;
 };
 
 const listeners = new Set<() => void>();
@@ -32,7 +35,9 @@ const primed = new Map<string, Set<string>>();
 let audio: AudioContext | null = null;
 let tone: AudioPlayer | null = null;
 let deviceVoices: DeviceVoice[] = [];
-let memory: SoundPrefs = { muted: false, scanners: [], voice: "" };
+let memory: SoundPrefs = { muted: false, scanners: [], voice: "", vibrate: true };
+const waited = new Map<string, Set<string>>();
+const entryHeard = new Map<string, Set<string>>();
 
 function parsePrefs(raw: string | null): SoundPrefs | null {
   if (!raw) {
@@ -44,6 +49,7 @@ function parsePrefs(raw: string | null): SoundPrefs | null {
       muted: Boolean(parsed.muted),
       scanners: Array.isArray(parsed.scanners) ? parsed.scanners.filter((item) => typeof item === "string") : [],
       voice: typeof parsed.voice === "string" ? parsed.voice : "",
+      vibrate: parsed.vibrate !== false,
     };
   } catch {
     return null;
@@ -108,7 +114,7 @@ export function subscribeSound(listener: () => void): () => void {
 }
 
 export function useSound(): SoundPrefs {
-  const [prefs, setPrefs] = useState<SoundPrefs>({ muted: false, scanners: [], voice: "" });
+  const [prefs, setPrefs] = useState<SoundPrefs>({ muted: false, scanners: [], voice: "", vibrate: true });
   useEffect(() => {
     setPrefs(readSound());
     return subscribeSound(() => setPrefs(readSound()));
@@ -143,6 +149,10 @@ export function toggleScannerMute(scannerId: string): void {
 
 export function setVoice(name: string): void {
   writeSound({ ...readSound(), voice: name });
+}
+
+export function toggleVibrate(): void {
+  writeSound({ ...readSound(), vibrate: !readSound().vibrate });
 }
 
 function rememberVoices(list: DeviceVoice[]) {
@@ -230,7 +240,12 @@ export function activeVoiceName(voices: DeviceVoice[], saved: string): string {
 
 export function previewSound(): void {
   unlockSound();
+  pulse();
   announce("Buy HDFCLIFE. Mani's Channel.");
+}
+
+export function previewVibrate(): void {
+  pulse(true);
 }
 
 export function unlockSound(): void {
@@ -247,32 +262,65 @@ export function unlockSound(): void {
   void audio.resume();
 }
 
-/** Remember every actionable id seen. Speak only an id that was not on an earlier list. */
+/** Remember every actionable id seen. Speak only an id that was not on an earlier list.
+ *  Mani's also speaks once when a call that was Waiting becomes Entry. */
 export function hearCalls(scannerId: string, scannerName: string, calls: SpokenCall[]): void {
   const prior = primed.get(scannerId);
+  const seenWaiting = waited.get(scannerId) ?? new Set<string>();
+  const saidEntry = entryHeard.get(scannerId) ?? new Set<string>();
   if (!prior) {
     primed.set(
       scannerId,
       new Set(calls.map((call) => call.id)),
     );
+    for (const call of calls) {
+      if (call.guide === "waiting") {
+        seenWaiting.add(call.id);
+      }
+    }
+    waited.set(scannerId, seenWaiting);
+    entryHeard.set(scannerId, saidEntry);
     return;
   }
   const fresh = calls.filter((call) => !prior.has(call.id));
+  const entries: SpokenCall[] = [];
   for (const call of calls) {
     prior.add(call.id);
+    if (call.guide === "waiting") {
+      seenWaiting.add(call.id);
+    }
+    if (call.guide === "entry" && seenWaiting.has(call.id) && !saidEntry.has(call.id)) {
+      saidEntry.add(call.id);
+      entries.push(call);
+    }
+  }
+  waited.set(scannerId, seenWaiting);
+  entryHeard.set(scannerId, saidEntry);
+  const lines: string[] = [];
+  if (fresh.length > 0) {
+    lines.push(
+      fresh.length > 3
+        ? `${fresh.length} new calls on ${scannerName}.`
+        : `${fresh.map((call) => `${call.side === "SELL" ? "Sell" : "Buy"} ${call.symbol}.`).join(" ")} ${scannerName}.`,
+    );
+  }
+  if (entries.length > 0) {
+    lines.push(
+      entries.length > 3
+        ? `${entries.length} Mani's entries.`
+        : `${entries.map((call) => `Entry ${call.symbol}.`).join(" ")} ${scannerName}.`,
+    );
+  }
+  if (lines.length === 0) {
+    return;
   }
   const prefs = readSound();
-  if (prefs.muted || prefs.scanners.includes(scannerId)) {
+  const silent = prefs.muted || prefs.scanners.includes(scannerId);
+  pulse();
+  if (silent) {
     return;
   }
-  if (fresh.length === 0) {
-    return;
-  }
-  const line =
-    fresh.length > 3
-      ? `${fresh.length} new calls on ${scannerName}.`
-      : `${fresh.map((call) => `${call.side === "SELL" ? "Sell" : "Buy"} ${call.symbol}.`).join(" ")} ${scannerName}.`;
-  announce(line);
+  announce(lines.join(" "));
 }
 
 function announce(line: string) {
@@ -301,6 +349,19 @@ function announce(line: string) {
   }
   uttered.rate = 1;
   window.speechSynthesis.speak(uttered);
+}
+
+function pulse(force = false) {
+  if (!force && !readSound().vibrate) {
+    return;
+  }
+  if (Platform.OS === "web") {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate([90, 50, 90, 50, 220]);
+    }
+    return;
+  }
+  Vibration.vibrate([0, 90, 50, 90, 50, 220]);
 }
 
 function playTone() {

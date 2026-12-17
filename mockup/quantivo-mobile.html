@@ -186,7 +186,7 @@
           <h2 data-home-title data-home-heading>Mani's Channel</h2>
           <p class="meta" data-home-meta>Mani's · Equity, F&amp;O, and Commodity channels · Last publication 2 min ago</p>
           <p class="meta" data-broker-line></p>
-          <p class="fine">A new actionable call is spoken. The speaker at the top right is every scanner. The speaker beside a scanner name is that scanner.</p>
+          <p class="fine">A new actionable call is spoken. On Mani's Channel, Waiting becoming Entry is also spoken. Each of those alerts vibrates, even when the voice is muted. The speaker at the top right is every scanner. The speaker beside a scanner name is that scanner.</p>
         </div>
       </div>
       <p class="fine" data-other-empty hidden>No channels yet. One tap above returns to a scanner you already hold.</p>
@@ -256,7 +256,7 @@
       <button type="button" class="account-row" data-action="go" data-go="account-profile"><span><strong>Profile</strong><small data-account-profile></small></span><span aria-hidden="true">›</span></button>
       <button type="button" class="account-row" data-action="go" data-go="account-risk"><span><strong>Risk</strong><small data-account-risk></small></span><span aria-hidden="true">›</span></button>
       <button type="button" class="account-row" data-action="go" data-go="account-broker"><span><strong>Broker</strong><small data-account-broker-summary>Zerodha · Not signed in</small></span><span aria-hidden="true">›</span></button>
-      <button type="button" class="account-row" data-action="go" data-go="settings"><span><strong>Settings</strong><small>Appearance, unlock, sounds, and voice</small></span><span aria-hidden="true">›</span></button>
+              <button type="button" class="account-row" data-action="go" data-go="settings"><span><strong>Settings</strong><small>Appearance, unlock, sounds, vibration, and voice</small></span><span aria-hidden="true">›</span></button>
       <button type="button" class="account-row" data-action="go" data-go="admin"><span><strong>Admin</strong><small>Feeds and scanners</small></span><span aria-hidden="true">›</span></button>
       <button type="button" class="account-row danger" data-action="go" data-go="account-signout"><span><strong>Sign out</strong></span><span aria-hidden="true">›</span></button>
     </section>
@@ -329,10 +329,14 @@
       <p class="meta">Use fingerprint or Face ID when you open Quantivo from closed. Switching to another app does not ask again. The phone number code is still required the first time, and after Sign out.</p>
       <div class="sound-row"><span>Fingerprint</span><button type="button" class="switch" data-action="biometric" aria-pressed="false" aria-label="Fingerprint unlock"></button></div>
       <h3>Sounds</h3>
-      <p class="meta">A new actionable call is spoken while the list is open. The speaker at the top right turns every scanner off. The speaker beside a scanner name turns that scanner off.</p>
+      <p class="meta">A new actionable call is spoken while the list is open. On Mani's Channel, a call is also spoken when Waiting becomes Entry. The speaker at the top right turns every scanner off. The speaker beside a scanner name turns that scanner off. Vibration still runs when the voice is muted.</p>
       <div class="sound-row"><span>All scanners</span><button type="button" class="switch" data-action="sound" aria-label="All scanners"></button></div>
       <div class="sound-row"><span>Mani's Channel</span><button type="button" class="switch" data-action="mute-scanner" data-scanner="mani" aria-label="Mani's Channel"></button></div>
       <div class="sound-row"><span>Another scanner</span><button type="button" class="switch" data-action="mute-scanner" data-scanner="other" aria-label="Another scanner"></button></div>
+      <h3>Vibration</h3>
+      <p class="meta">Each list notification uses a short double buzz. Turn this off to keep the voice or the silence without the buzz. The choice stays on this device.</p>
+      <div class="sound-row"><span>Vibrate</span><button type="button" class="switch" data-action="vibrate" aria-pressed="false" aria-label="Vibrate"></button></div>
+      <button type="button" class="primary" data-action="preview-vibrate">Try vibration</button>
       <h3>Voice</h3>
       <p class="meta" data-voice-line>This phone speaks with Microsoft David. Play sample says one line.</p>
       <button type="button" class="primary" data-action="preview-voice">Play sample</button>
@@ -1212,6 +1216,7 @@
     accountSaved: false,
     profileSaved: false,
     soundMuted: false,
+    vibrate: true,
     linksOpen: false,
     scannerMuted: {},
     voice: "Microsoft David",
@@ -1985,6 +1990,10 @@
         paintSpeaker(button, 16);
       }
     });
+    root.querySelectorAll("[data-action='vibrate']").forEach(function (button) {
+      button.setAttribute("aria-pressed", state.vibrate ? "false" : "true");
+      button.setAttribute("aria-label", state.vibrate ? "Turn off vibration" : "Turn on vibration");
+    });
     root.querySelectorAll("[data-action='set-voice']").forEach(function (button) {
       button.setAttribute("aria-pressed", button.getAttribute("data-voice") === state.voice ? "true" : "false");
     });
@@ -2219,6 +2228,15 @@
       paint();
       return;
     }
+    if (action === "vibrate") {
+      state.vibrate = !state.vibrate;
+      paint();
+      return;
+    }
+    if (action === "preview-vibrate") {
+      if (navigator.vibrate) navigator.vibrate([90, 50, 90, 50, 220]);
+      return;
+    }
     if (action === "pin") {
       var pinnedSymbol = button.getAttribute("data-symbol");
       state.pins[pinnedSymbol] = !state.pins[pinnedSymbol];
@@ -2247,6 +2265,7 @@
       return;
     }
     if (action === "preview-voice") {
+      if (state.vibrate && navigator.vibrate) navigator.vibrate([90, 50, 90, 50, 220]);
       if (window.speechSynthesis) {
         var sample = new SpeechSynthesisUtterance("Buy HDFCLIFE. Mani's Channel.");
         var match = speechSynthesis.getVoices().filter(function (voice) { return voice.name === state.voice; })[0];

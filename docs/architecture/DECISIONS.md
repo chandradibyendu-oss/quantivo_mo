@@ -122,6 +122,18 @@ Challenges expire, older unused challenges are consumed when a new one is issued
 
 **Rejected.** Re-sorting by last price or percent from entry. Pausing all list reads while the trader is on Home. Appending new calls at the bottom.
 
+## ADR-050 — Mani's Entry is spoken, and list alerts vibrate
+
+**Status:** Accepted.
+
+**Context.** Mani's Waiting is not the moment the trader executes. Entry is, once a one-minute candle has closed through the trigger. The trader asked to hear that change. A muted voice still needs a physical cue, and Settings already holds the sound choices.
+
+**Decision.** While the Actionable list is open, this device speaks a Mani's call once when a call that was Waiting becomes Entry. The line names Entry, the symbol, and the scanner. The first list is not read for that change. A new call that arrives already at Entry is covered by the existing new-call line, not a second Entry line. Each list notification, including a new call and that Entry change, also uses a short double vibration. The vibration still runs when the voice or that scanner is muted, unless Settings has vibration off. Settings holds a vibration switch and a sample vibration. The choice stays on this device.
+
+**Consequences.** The trader can leave the voice muted and still feel a new call or a Mani's Entry. Q Scanner Open does not use this Entry line, because Q Scanner has no Waiting mark. The browser preview vibrates only when the browser allows it. This is still not a push notification.
+
+**Rejected.** Speaking every Waiting call. Treating Q Scanner Open as Mani's Entry. Vibrating only when the voice is muted. Putting vibration behind the speaker mute. A push notification for this change.
+
 ## ADR-049 — List rows hide BUY and keep one symbol size
 
 **Status:** Accepted.
@@ -556,7 +568,7 @@ The home row is All, then each source channel by its display name. All is the ca
 
 **Context.** A trader watching the list wants to hear a call arrive without reading every row. They also want one scanner quiet while another stays on, and a single control that silences everything. The voice itself belongs in Settings, where a phone keeps sound. Push delivery is still later.
 
-**Decision.** While the call list is open, this device speaks a new actionable call and plays a short tone first. The calls already on screen when the list is first seen are not read. A call that leaves the list and later returns is not spoken again. More than three new calls on one scanner become one sentence. A speaker icon on the right of the top bar silences every scanner, on every screen. When more than one scanner is held, a smaller speaker sits beside that scanner name. Muting one scanner is remembered, and the top-bar speaker overrides it. Settings holds those switches, names the voice this phone will use, and plays one sample line. The choice is stored on this device only.
+**Decision.** While the call list is open, this device speaks a new actionable call and plays a short tone first. The calls already on screen when the list is first seen are not read. A call that leaves the list and later returns is not spoken again. More than three new calls on one scanner become one sentence. A speaker icon on the right of the top bar silences every scanner, on every screen. When more than one scanner is held, a smaller speaker sits beside that scanner name. Muting one scanner is remembered, and the top-bar speaker overrides it. Settings holds those switches, names the voice this phone will use, and plays one sample line. The choice is stored on this device only. Mani's Waiting to Entry, and the vibration that goes with every list notification, are in ADR-050.
 
 **Consequences.** The spoken line names the side, the symbol, and the scanner. The phone uses its own speech engine and plays the tone without a browser. The browser preview uses the browser speech engine, and that tone plays after the page has been tapped. A missing speech engine still plays the tone. Opening the list does not announce the history. A scanner that is not the one on screen is still checked, so its mute and its new calls are honored. This does not send a push notification, and it does not change which calls are actionable.
 

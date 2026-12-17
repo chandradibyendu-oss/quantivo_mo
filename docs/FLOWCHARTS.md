@@ -179,7 +179,7 @@ A check that fails after the call is known writes an audit row. It does not writ
 
 Last traded price is a Fyers quote. It does not set the quantity, the mark, or whether the call can be confirmed. A missing fund check is stated. It is not shown as a zero balance or as a pass. Capital set aside is not the numerator of the quantity. Account can size from the maximum loss, or from a fixed rupee amount divided by the trigger.
 
-While the list is open, a new actionable call is spoken on this device after a short tone. The calls already showing are not read. A call that leaves and later returns is not spoken again. A speaker icon on the right of the top bar silences every scanner. A smaller speaker beside a scanner name silences that scanner. Settings holds both switches, names the voice, and plays a sample line.
+While the list is open, a new actionable call is spoken on this device after a short tone. On Mani's Channel, a call that was Waiting is also spoken when it becomes Entry. The calls already showing are not read. A call that leaves and later returns is not spoken again as a new call. Each of those list notifications also uses a short double vibration, including when the voice is muted, unless vibration is off. A speaker icon on the right of the top bar silences every scanner. A smaller speaker beside a scanner name silences that scanner. Settings holds both switches, the vibration switch, names the voice, and plays a sample line and a sample vibration.
 
 Watchlist, on the bottom bar, lists stocks pinned from any scanner and stocks with an order saved today. A pin is the stock. A cancelled or failed order is left off. The row says saved, not filled.
 

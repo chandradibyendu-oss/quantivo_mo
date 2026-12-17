@@ -38,7 +38,7 @@
     "android": {
       "package": "com.quantivo.mobile",
       "versionCode": 3,
-      "permissions": ["USE_BIOMETRIC", "USE_FINGERPRINT"],
+      "permissions": ["USE_BIOMETRIC", "USE_FINGERPRINT", "VIBRATE"],
       "adaptiveIcon": {
         "backgroundColor": "#f4f1ea",
         "foregroundImage": "./assets/android-icon-foreground.png",

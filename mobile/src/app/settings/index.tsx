@@ -7,9 +7,11 @@ import { useAuth } from "@/auth";
 import {
   activeVoiceName,
   previewSound,
+  previewVibrate,
   setVoice,
   toggleMuted,
   toggleScannerMute,
+  toggleVibrate,
   unlockSound,
   useDeviceVoices,
   useSound,
@@ -152,7 +154,7 @@ export default function SettingsScreen() {
 
             <Text style={[ui.section, { marginTop: 22 }]}>Sounds</Text>
             <Text style={ui.meta}>
-              A new actionable call is spoken while the list is open. The speaker at the top right turns every scanner off. The speaker beside a scanner name turns that scanner off.
+              A new actionable call is spoken while the list is open. On Mani's Channel, a call is also spoken when Waiting becomes Entry. The speaker at the top right turns every scanner off. The speaker beside a scanner name turns that scanner off. Vibration still runs when the voice is muted.
             </Text>
             <View style={row}>
               <Text style={label}>All scanners</Text>
@@ -187,6 +189,27 @@ export default function SettingsScreen() {
                   );
                 })
               : null}
+            <Text style={[ui.section, { marginTop: 22 }]}>Vibration</Text>
+            <Text style={ui.meta}>
+              Each list notification uses a short double buzz. Turn this off to keep the voice or the silence without the buzz. The choice stays on this device.
+            </Text>
+            <View style={row}>
+              <Text style={label}>Vibrate</Text>
+              <Switch
+                accessibilityLabel={sound.vibrate ? "Turn off vibration" : "Turn on vibration"}
+                value={sound.vibrate}
+                onValueChange={() => toggleVibrate()}
+                trackColor={{ false: colors.line, true: colors.accent }}
+                thumbColor={colors.card}
+              />
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              style={[ui.primary, { marginTop: 12 }]}
+              onPress={() => previewVibrate()}
+            >
+              <Text style={ui.primaryText}>Try vibration</Text>
+            </Pressable>
             <Text style={[ui.section, { marginTop: 22 }]}>Voice</Text>
             <Text style={ui.meta}>
               {speaking ? `This phone speaks with ${speaking}.` : "This phone has no speaking voice. The tone still plays."}{" "}
