@@ -237,6 +237,39 @@ def test_desk_row_keeps_the_sweep_the_move_and_the_earlier_hit(db):
     assert facts.earlier_hit_label == "1.5R 28 Oct 12:55"
 
 
+def test_a_former_desk_ticker_is_stored_as_the_current_listing(monkeypatch):
+    """ZOMATO must become ETERNAL at ingest so LTP and Buy work without waiting for rematch."""
+    from app.modules.feeds.equity_directory import EquityDirectory, EquityRecord
+
+    channel = SimpleNamespace(segment="equity", code="pdl-sweep")
+    monkeypatch.setattr(
+        "app.modules.feeds.pdl_sweep.get_equity_directory",
+        lambda: EquityDirectory([EquityRecord("ETERNAL", "ETERNAL LIMITED", "EQ")]),
+    )
+    drafts = calls_from_payload(
+        {
+            "today": [
+                {
+                    "symbol": "ZOMATO",
+                    "signal": "LONG",
+                    "trade_date": "2026-12-17",
+                    "signal_time": "09:25",
+                    "entry": "100",
+                    "stop": "90",
+                    "target": "110",
+                    "company_name": "Zomato Limited",
+                }
+            ]
+        },
+        channel=channel,
+    )
+    assert len(drafts) == 1
+    assert drafts[0].symbol == "ETERNAL"
+    assert drafts[0].match_status == "matched"
+    assert drafts[0].external_ref == "pdl:ZOMATO:2026-12-17:09:25"
+    assert visible_note(drafts[0].provider_note) == "Zomato Limited"
+
+
 def test_intraday_lasts_until_the_cash_close_and_a_sent_horizon_is_kept(db):
     channel = _channel(db)
     drafts = calls_from_payload(_payload(), channel=channel)

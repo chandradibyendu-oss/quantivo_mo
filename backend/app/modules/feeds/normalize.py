@@ -10,6 +10,7 @@ from app.modules.feeds.equity_directory import (
     EquityDirectory,
     alias_symbol,
     alias_target,
+    former_symbol,
     get_equity_directory,
 )
 from app.modules.feeds.equity_parser import ParsedEquityCall, session_horizon, seven_day_horizon
@@ -83,17 +84,18 @@ def match_posted_name(
     """Resolve a posted name to one NSE symbol. Ambiguous and unknown names stay as written."""
 
     alias = alias_symbol(name_raw)
+    former = former_symbol(name_raw)
     if directory is not None:
         found = directory.lookup(name_raw)
         if found.status == "matched" and found.symbol:
             return found.symbol[:32], "matched", None
         if found.status == "ambiguous":
             return _stored_name(name_raw), "ambiguous", _AMBIGUOUS_NOTE
-        kept = alias or alias_target(name_raw)
+        kept = alias or alias_target(name_raw) or former
         if kept:
             return kept[:32], "matched", None
         return _stored_name(name_raw), "unmatched", _UNMATCHED_NOTE
-    kept = alias or alias_target(name_raw)
+    kept = alias or alias_target(name_raw) or former
     if kept:
         return kept[:32], "matched", None
     return _token_rule(name_raw)

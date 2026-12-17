@@ -48,9 +48,11 @@ def test_a_former_ticker_resolves_to_the_current_listing():
     directory = EquityDirectory([EquityRecord("LTM", "LTM Limited", "EQ")])
     symbol, status, note = match_posted_name("LTIM", directory)
     assert (symbol, status, note) == ("LTM", "matched", None)
-    missing = EquityDirectory([EquityRecord("HDFCBANK", "HDFC Bank Limited", "EQ")])
-    _symbol, status, _note = match_posted_name("LTIM", missing)
-    assert status == "unmatched"
+    # Known renames stay usable for LTP/Buy even when the cash list has not caught up yet.
+    symbol, status, note = match_posted_name("ZOMATO", EquityDirectory([]))
+    assert (symbol, status, note) == ("ETERNAL", "matched", None)
+    symbol, status, note = match_posted_name("ZOMATO", None)
+    assert (symbol, status, note) == ("ETERNAL", "matched", None)
 
 
 def test_without_the_list_a_single_ticker_matches_and_a_company_name_does_not():

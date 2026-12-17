@@ -274,6 +274,15 @@ def alias_symbol(name: str) -> str | None:
     return CHANNEL_ALIASES.get(normalize_text(name))
 
 
+def former_symbol(name: str) -> str | None:
+    """Current NSE ticker when the desk still posts a renamed listing."""
+
+    folded = normalize_text(name).replace(" ", "")
+    if not folded:
+        return None
+    return FORMER_LISTINGS.get(folded)
+
+
 def alias_target(name: str) -> str | None:
     """A ticker this channel already maps, kept when the cash list has not caught up."""
 

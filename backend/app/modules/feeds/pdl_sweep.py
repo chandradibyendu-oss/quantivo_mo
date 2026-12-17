@@ -13,9 +13,10 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.modules.feeds.equity_directory import get_equity_directory
 from app.modules.feeds.equity_parser import session_horizon
 from app.modules.feeds.models import SourceFeed
-from app.modules.feeds.normalize import _expires_at
+from app.modules.feeds.normalize import _expires_at, match_posted_name
 from app.modules.feeds.service import PollReport
 from app.modules.scanners.models import SourceChannel
 from app.modules.signals.normalization import NormalizedSignal
@@ -232,8 +233,8 @@ def _scanner_name(db: Session, channel: SourceChannel) -> str:
 def _call(row: object, *, channel: SourceChannel) -> NormalizedSignal | None:
     if not isinstance(row, dict):
         return None
-    symbol = str(row.get("symbol") or "").strip().upper()
-    if not symbol or len(symbol) > 32 or any(char.isspace() for char in symbol):
+    posted = str(row.get("symbol") or "").strip().upper()
+    if not posted or len(posted) > 32 or any(char.isspace() for char in posted):
         return None
     side = _SIDES.get(str(row.get("signal") or "").strip().upper())
     trigger = _money(row.get("entry"))
@@ -245,12 +246,14 @@ def _call(row: object, *, channel: SourceChannel) -> NormalizedSignal | None:
     clock = _hhmm(str(row.get("signal_time") or ""))
     if trade_day is None or clock is None:
         return None
+    # Desk identity stays on the posted ticker; display/quote/Buy use the current NSE listing.
+    symbol, match_status, _note_match = match_posted_name(posted, get_equity_directory())
     published = datetime(trade_day.year, trade_day.month, trade_day.day, *clock, tzinfo=IST)
     horizon = _horizon(row)
     intraday = session_horizon(horizon)
     return NormalizedSignal(
         external_ref=(
-            f"pdl:{symbol}:{trade_day.isoformat()}:{clock[0]:02d}:{clock[1]:02d}"[:128]
+            f"pdl:{posted}:{trade_day.isoformat()}:{clock[0]:02d}:{clock[1]:02d}"[:128]
         ),
         symbol=symbol,
         exchange="NSE",
@@ -268,7 +271,7 @@ def _call(row: object, *, channel: SourceChannel) -> NormalizedSignal | None:
         channel_code=channel.code,
         horizon_raw=horizon,
         lot_size=1,
-        match_status="matched",
+        match_status=match_status,
         origin="channel",
     )
 
