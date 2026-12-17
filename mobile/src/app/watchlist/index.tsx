@@ -78,14 +78,21 @@ export default function WatchlistScreen() {
         ) : null}
         {items?.map((item) => {
           const call = item.call;
+          const pdl = Boolean(call && (call.scanner_name === "Q Scanner" || call.sweep_time));
+          const hideBuy = pdl && call?.side === "BUY";
           const tone = quoteTone(call?.quote_state === "ready" ? call.change_percent : null);
           const body = (
             <View style={{ flex: 1, minWidth: 0 }}>
               <View style={{ flexDirection: "row", flexWrap: "nowrap", alignItems: "center", gap: 6, minWidth: 0, flex: 1 }}>
-                <Text style={ui.symbol} numberOfLines={1}>
+                <Text
+                  style={[ui.symbol, pdl ? { flexShrink: 1 } : null]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit={pdl}
+                  minimumFontScale={pdl ? 0.62 : undefined}
+                >
                   {item.symbol}
                 </Text>
-                {call ? (
+                {call && !hideBuy ? (
                   <Text style={[ui.side, { color: call.side === "SELL" ? colors.sell : colors.buy }]}>{call.side}</Text>
                 ) : null}
                 {call ? <GuideMark code={call.guide} label={call.guide_label} hint={call.guide_hint} /> : null}

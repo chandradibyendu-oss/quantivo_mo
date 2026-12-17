@@ -308,7 +308,9 @@ def list_signals(
         statement = statement.where(Signal.source_channel_id.in_(visible))
     else:
         statement = statement.where(false())
-    rows = list(db.scalars(statement.order_by(Signal.published_at.desc())).all())
+    rows = list(
+        db.scalars(statement.order_by(Signal.published_at.desc(), Signal.symbol.asc(), Signal.id.asc())).all()
+    )
     now = utcnow()
     clocks = load_clocks(db)
     profile: RiskProfile | None = None

@@ -110,6 +110,30 @@ Challenges expire, older unused challenges are consumed when a new one is issued
 
 **Rejected.** Faking GTT with a CNC day sell. Auto-placing GTT without trader confirmation. Replacing OTP or Buy product defaults.
 
+## ADR-048 — Home list order stays put while prices refresh
+
+**Status:** Accepted.
+
+**Context.** Home reads stored calls every 5 seconds. The API lists newest `published_at` first. Q Scanner often posts several names in the same minute, and a new sweep can land while the trader is on the fifth row. Those refreshes moved the row they were about to Buy.
+
+**Decision.** The phone keeps the relative order of calls already shown for the open scanner, channel, and Actionable or All view. Later refreshes update prices and marks in place. A new call is inserted at the top of that list, or at the top of Today or Earlier, so the newest call stays first. The list then adds that height to the scroll offset so the stock on screen stays in the same place, including when that stock is the first row. The trader scrolls up to see the new call. Changing scanner, channel, or view starts a new order. The API uses a stable tie-break (`published_at`, symbol, id) so equal times do not shuffle. Actionable still drops a call that has left that list.
+
+**Consequences.** Buying a name no longer waits for the list to jump. Newest calls still sit at the top of the list; the trader scrolls up to see them.
+
+**Rejected.** Re-sorting by last price or percent from entry. Pausing all list reads while the trader is on Home. Appending new calls at the bottom.
+
+## ADR-049 — Q Scanner hides BUY beside the symbol
+
+**Status:** Accepted.
+
+**Context.** Q Scanner publishes PDL Sweep longs. Every row is a buy, so the BUY label beside the ticker spends width the symbol needs. Long names such as ADANIGREEN were cropped on the phone.
+
+**Decision.** On Q Scanner and PDL Sweep rows, Home and Watchlist hide BUY beside the symbol. The symbol uses that space and is shown in full on one line. NSE cash tickers are CHAR[10], so the font starts at the list size and shrinks only as far as a 10-character ticker needs on that row. A SELL on those rows still shows. Mani's and any scanner that can post a sell still show the side. Buy remains on the row chip and on the call.
+
+**Consequences.** The trader reads the full ticker on one line before quantity or Buy. Short tickers keep the larger size. Side stays stored on the call.
+
+**Rejected.** Wrapping a long ticker onto a second line. Cropping the ticker. Hiding SELL. Dropping the Buy chip. Changing Mani's rows.
+
 ## ADR-005 — Live trading cannot be enabled
 
 **Status:** Accepted
@@ -556,7 +580,7 @@ The home row is All, then each source channel by its display name. All is the ca
 
 **Context.** Home, Scanners, Orders, and Account are opened many times in a session. A hamburger puts them two taps away, and the thumb is at the bottom of a phone. A broker app uses that bottom row for a watchlist, a portfolio, and bids. This app's day is the call list. Portfolio is planned, and it is not on the bar until it can show the signed-in broker's holdings and today's profit and loss.
 
-**Decision.** A signed-in phone shows Home, Watchlist, Scanners, Orders, and Account on a bottom bar. Watchlist is the trader's pinned stocks and today's saved orders, from every scanner. Each place is a small icon with its name under it. The selected place is green. There is no hamburger. Account lists Profile, Risk, Broker, Settings, Sign out, and Admin when the person is an operator. Each of those opens its own page. Broker lists the brokers this build can sign in. Zerodha is the only one, and choosing it shows that session. Back on an Account page returns to Account, and the bottom bar stays so the other sections are still one tap away. The top bar keeps the Fyers light and the speaker. The scanner names sit on the next row, each shown in full, and that row scrolls when the names are wider than the phone. A call row shows the symbol and the side in full. A long mark wraps under them. A call, a chart, and a ticket hide the bottom bar and show a back arrow at the top left. The desktop review keeps its side list.
+**Decision.** A signed-in phone shows Home, Watchlist, Scanners, Orders, and Account on a bottom bar. Watchlist is the trader's pinned stocks and today's saved orders, from every scanner. Each place is a small icon with its name under it. The selected place is green. There is no hamburger. Account lists Profile, Risk, Broker, Settings, Sign out, and Admin when the person is an operator. Each of those opens its own page. Broker lists the brokers this build can sign in. Zerodha is the only one, and choosing it shows that session. Back on an Account page returns to Account, and the bottom bar stays so the other sections are still one tap away. The top bar keeps the Fyers light and the speaker. The scanner names sit on the next row, each shown in full, and that row scrolls when the names are wider than the phone. A call row shows the symbol in full on one line. Mani's still shows the side. Q Scanner and PDL Sweep hide BUY beside the symbol and keep a 10-character NSE ticker on one line. A SELL still shows. A long mark wraps under them. A call, a chart, and a ticket hide the bottom bar and show a back arrow at the top left. The desktop review keeps its side list.
 
 **Consequences.** Switching section is one tap. A call gets that row of height back. Settings and sign out are reached from Account. An empty Portfolio tab is not shown.
 

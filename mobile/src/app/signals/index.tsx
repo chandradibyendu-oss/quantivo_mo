@@ -1,6 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { forwardRef, useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -10,6 +10,7 @@ import {
   SectionList,
   Text,
   View,
+  type ViewInstance,
 } from "react-native";
 
 import { api, ApiRequestError } from "@/api";
@@ -67,8 +68,57 @@ function splitByIstDay(signals: SignalCard[], nowMs: number = Date.now()): {
   return { today, earlier };
 }
 
-function actionableSections(signals: SignalCard[], nowMs: number = Date.now()): DaySection[] {
-  const { today, earlier } = splitByIstDay(signals, nowMs);
+function holdOrder(
+  incoming: SignalCard[],
+  frozen: { current: string[] },
+  insertedAtTop: { current: boolean },
+): SignalCard[] {
+  const byId = new Map(incoming.map((row) => [row.id, row]));
+  const kept: SignalCard[] = [];
+  const keptIds: string[] = [];
+  for (const id of frozen.current) {
+    const row = byId.get(id);
+    if (row) {
+      kept.push(row);
+      keptIds.push(id);
+    }
+  }
+  const seen = new Set(keptIds);
+  const newcomers: SignalCard[] = [];
+  for (const row of incoming) {
+    if (!seen.has(row.id)) {
+      newcomers.push(row);
+      seen.add(row.id);
+    }
+  }
+  // Newest stay at the top. Existing rows keep their relative order.
+  const rows = keptIds.length === 0 ? incoming : [...newcomers, ...kept];
+  if (keptIds.length > 0 && newcomers.length > 0) {
+    insertedAtTop.current = true;
+  }
+  frozen.current = rows.map((row) => row.id);
+  return rows;
+}
+
+function scrollHomeList(
+  list: {
+    scrollToOffset?: (opts: { offset: number; animated: boolean }) => void;
+    getScrollResponder?: () => { scrollTo?: (opts: { y: number; animated: boolean }) => void };
+  } | null,
+  y: number,
+) {
+  if (!list) {
+    return;
+  }
+  const responder = list.getScrollResponder?.();
+  if (responder?.scrollTo) {
+    responder.scrollTo({ y, animated: false });
+    return;
+  }
+  list.scrollToOffset?.({ offset: y, animated: false });
+}
+
+function actionableSections(today: SignalCard[], earlier: SignalCard[]): DaySection[] {
   const sections: DaySection[] = [];
   if (today.length > 0) {
     sections.push({
@@ -183,10 +233,48 @@ export default function SignalListScreen() {
   const historySeq = useRef(0);
   const feedCache = useRef(new Map<string, SignalListOut>());
   const heldRef = useRef<ScannerOut[]>([]);
+  const orderScope = useRef("");
+  const frozenToday = useRef<string[]>([]);
+  const frozenEarlier = useRef<string[]>([]);
+  const frozenAll = useRef<string[]>([]);
+  const insertedAtTop = useRef(false);
+  const listOffset = useRef(0);
+  const listHeight = useRef(0);
+  const visibleAnchor = useRef<string | null>(null);
+  const pinSnap = useRef<{ id: string; y: number; offset: number; height: number } | null>(null);
+  const pinning = useRef(false);
+  const rowNodes = useRef(new Map<string, ViewInstance>());
+  const listRef = useRef<{
+    scrollToOffset?: (opts: { offset: number; animated: boolean }) => void;
+    getScrollResponder?: () => { scrollTo?: (opts: { y: number; animated: boolean }) => void };
+  } | null>(null);
   const sound = useSound();
   const [pins, setPins] = useState<Set<string>>(new Set());
   const fyersBuy = useFyersBuyConfig();
   const [placeOrder, setPlaceOrder] = useState<PlaceOrder | null>(null);
+
+  const rememberVisibleAnchor = useCallback(async () => {
+    const id =
+      visibleAnchor.current ??
+      frozenToday.current[0] ??
+      frozenAll.current[0] ??
+      null;
+    if (!id) {
+      pinSnap.current = null;
+      return;
+    }
+    const node = rowNodes.current.get(id);
+    const offset = listOffset.current;
+    const height = listHeight.current;
+    if (!node || typeof node.measureInWindow !== "function") {
+      pinSnap.current = { id, y: Number.NaN, offset, height };
+      return;
+    }
+    const y = await new Promise<number>((resolve) => {
+      node.measureInWindow((_x, measured) => resolve(measured));
+    });
+    pinSnap.current = { id, y, offset, height };
+  }, []);
 
   const load = useCallback(async (nextView: "actionable" | "all", nextChannel: string) => {
     const seq = ++requestSeq.current;
@@ -250,6 +338,10 @@ export default function SignalListScreen() {
     }
     viewRef.current = nextView;
     feedCache.current.set(`${nextView}:${nextChannel}`, body);
+    await rememberVisibleAnchor();
+    if (seq !== requestSeq.current) {
+      return;
+    }
     setFeed(body);
     if (nextView === "actionable" && nextChannel === "all") {
       hearCalls(chosen.id, chosen.name, body.signals);
@@ -267,7 +359,73 @@ export default function SignalListScreen() {
           .catch(() => undefined);
       }
     }
-  }, [requested]);
+  }, [rememberVisibleAnchor, requested]);
+
+  const restoreVisibleAnchor = useCallback((attempt = 0) => {
+    if (!insertedAtTop.current || pinning.current) {
+      return;
+    }
+    const snap = pinSnap.current;
+    if (!snap) {
+      insertedAtTop.current = false;
+      return;
+    }
+    const finish = () => {
+      insertedAtTop.current = false;
+      pinSnap.current = null;
+      pinning.current = false;
+    };
+    const retryOrGiveUp = () => {
+      pinning.current = false;
+      if (attempt < 8) {
+        requestAnimationFrame(() => restoreVisibleAnchor(attempt + 1));
+        return;
+      }
+      finish();
+    };
+    const applyShift = (dy: number) => {
+      if (!Number.isFinite(dy) || Math.abs(dy) < 1) {
+        return false;
+      }
+      scrollHomeList(listRef.current, listOffset.current + dy);
+      finish();
+      return true;
+    };
+    pinning.current = true;
+    const node = rowNodes.current.get(snap.id);
+    if (node && typeof node.measureInWindow === "function" && Number.isFinite(snap.y)) {
+      node.measureInWindow((_x, y) => {
+        if (!insertedAtTop.current) {
+          pinning.current = false;
+          return;
+        }
+        if (applyShift(y - snap.y)) {
+          return;
+        }
+        const grown = listHeight.current - snap.height;
+        if (snap.height > 0 && grown > 1) {
+          applyShift(grown);
+          return;
+        }
+        retryOrGiveUp();
+      });
+      return;
+    }
+    const grown = listHeight.current - snap.height;
+    if (snap.height > 0 && grown > 1 && applyShift(grown)) {
+      return;
+    }
+    retryOrGiveUp();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!insertedAtTop.current) {
+      return;
+    }
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => restoreVisibleAnchor());
+    });
+  }, [feed, restoreVisibleAnchor]);
 
   const refreshCalls = useCallback(async () => {
     const chosen = scannerRef.current;
@@ -287,6 +445,10 @@ export default function SignalListScreen() {
         return;
       }
       feedCache.current.set(`${nextView}:${nextChannel}`, body);
+      await rememberVisibleAnchor();
+      if (seq !== requestSeq.current || channelRef.current !== nextChannel || viewRef.current !== nextView) {
+        return;
+      }
       setFeed(body);
       if (nextView === "actionable" && nextChannel === "all") {
         hearCalls(chosen.id, chosen.name, body.signals);
@@ -304,7 +466,7 @@ export default function SignalListScreen() {
     } finally {
       refreshing.current = false;
     }
-  }, []);
+  }, [rememberVisibleAnchor]);
 
   useFocusEffect(
     useCallback(() => {
@@ -504,16 +666,31 @@ export default function SignalListScreen() {
       ? feed.signals.length
       : Math.max(0, feed.signals.length - feed.hidden_non_actionable)
     : 0;
+  const scope = `${scanner?.id ?? ""}:${listKey}`;
+  if (orderScope.current !== scope) {
+    orderScope.current = scope;
+    frozenToday.current = [];
+    frozenEarlier.current = [];
+    frozenAll.current = [];
+    insertedAtTop.current = false;
+    pinSnap.current = null;
+    pinning.current = false;
+    listHeight.current = 0;
+    listOffset.current = 0;
+  }
   const daySplit = view === "actionable" ? splitByIstDay(allRows) : null;
+  const stableToday = daySplit ? holdOrder(daySplit.today, frozenToday, insertedAtTop) : [];
+  const stableEarlier = daySplit ? holdOrder(daySplit.earlier, frozenEarlier, insertedAtTop) : [];
   const orderedRows =
-    daySplit != null ? [...daySplit.today, ...daySplit.earlier] : allRows;
+    daySplit != null ? [...stableToday, ...stableEarlier] : holdOrder(allRows, frozenAll, insertedAtTop);
   const visibleCap = shownFor === listKey ? shown : PAGE;
   const rows = orderedRows.slice(0, visibleCap);
+  const todayVisible = rows.filter((row) => istDayKey(row.published_at) === todayIstKey());
+  const earlierVisible = rows.filter((row) => istDayKey(row.published_at) !== todayIstKey());
   const sections =
     view === "actionable"
-      ? actionableSections(rows).map((section) => {
-          const total =
-            section.key === "today" ? (daySplit?.today.length ?? 0) : (daySplit?.earlier.length ?? 0);
+      ? actionableSections(todayVisible, earlierVisible).map((section) => {
+          const total = section.key === "today" ? stableToday.length : stableEarlier.length;
           return { ...section, total };
         })
       : [];
@@ -665,6 +842,13 @@ export default function SignalListScreen() {
   function renderSignal({ item }: { item: SignalCard }) {
     return (
       <SignalRow
+        ref={(node: ViewInstance | null) => {
+          if (node) {
+            rowNodes.current.set(item.id, node);
+          } else {
+            rowNodes.current.delete(item.id);
+          }
+        }}
         signal={item}
         earlier={
           view === "actionable" && istDayKey(item.published_at) !== todayIstKey()
@@ -687,11 +871,29 @@ export default function SignalListScreen() {
     };
   }) {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    listOffset.current = contentOffset.y;
     const nearEnd = contentOffset.y + layoutMeasurement.height > contentSize.height - 320;
     if (contentOffset.y > 80 && nearEnd && shown < orderedRows.length) {
       setShown(Math.min(shown + PAGE, orderedRows.length));
     }
   }
+
+  function onListContentSize(_width: number, height: number) {
+    const previous = listHeight.current;
+    listHeight.current = height;
+    if (insertedAtTop.current && previous > 0 && height > previous) {
+      restoreVisibleAnchor();
+    }
+  }
+
+  const onViewableItemsChanged = useRef(
+    ({ viewableItems }: { viewableItems: Array<{ isViewable?: boolean; item?: SignalCard }> }) => {
+      const hit = viewableItems.find((entry) => entry.isViewable !== false && entry.item?.id);
+      if (hit?.item?.id) {
+        visibleAnchor.current = hit.item.id;
+      }
+    },
+  ).current;
 
   const listProps = {
     style: { flex: 1 } as const,
@@ -700,6 +902,10 @@ export default function SignalListScreen() {
     windowSize: 5,
     scrollEventThrottle: 200,
     onScroll: onListScroll,
+    onContentSizeChange: onListContentSize,
+    onViewableItemsChanged,
+    viewabilityConfig: { itemVisiblePercentThreshold: 20 },
+    maintainVisibleContentPosition: { minIndexForVisible: 0 },
     contentContainerStyle: { paddingHorizontal: 16, paddingBottom: 28 },
     ListHeaderComponent: listHeader,
     ListFooterComponent: listFooter,
@@ -710,6 +916,7 @@ export default function SignalListScreen() {
       <FyersPlaceSheet order={placeOrder} onClose={() => setPlaceOrder(null)} />
       {view === "actionable" && sections.length > 0 ? (
         <SectionList
+          ref={listRef as never}
           {...listProps}
           sections={sections}
           keyExtractor={(signal) => signal.id}
@@ -725,6 +932,7 @@ export default function SignalListScreen() {
         />
       ) : (
         <FlatList
+          ref={listRef as never}
           {...listProps}
           data={rows}
           keyExtractor={(signal) => signal.id}
@@ -809,16 +1017,7 @@ function finalTargetRr(signal: SignalCard): string | null {
   return targets[targets.length - 1]?.risk_reward ?? null;
 }
 
-function SignalRow({
-  signal,
-  earlier,
-  pinned,
-  onPin,
-  buyAppId,
-  buyMode,
-  buyBroker,
-  onBuyOpen,
-}: {
+type SignalRowProps = {
   signal: SignalCard;
   earlier?: boolean;
   pinned: boolean;
@@ -827,12 +1026,24 @@ function SignalRow({
   buyMode: "connect" | "api";
   buyBroker?: BuyBroker;
   onBuyOpen: (order: PlaceOrder) => void;
-}) {
+};
+
+const SignalRow = forwardRef<ViewInstance, SignalRowProps>(function SignalRow({
+  signal,
+  earlier,
+  pinned,
+  onPin,
+  buyAppId,
+  buyMode,
+  buyBroker,
+  onBuyOpen,
+}, ref) {
   useTheme();
   const sideColor = signal.side === "SELL" ? colors.sell : colors.buy;
   const traded = priceLine(signal);
   const showBuy = Boolean(buyAppId) && eligibleFyersBuy(signal);
   const pdl = isPdlCall(signal);
+  const hideBuy = pdl && signal.side === "BUY";
   // Kept for non-PDL rows. On PDL almost every name shares Large cap · Intraday · Equity.
   const contextLine = [
     signal.cap_label,
@@ -852,19 +1063,25 @@ function SignalRow({
           .join("")}`;
   const finalRr = finalTargetRr(signal);
   return (
-    <View style={[ui.call, { flexDirection: "row", alignItems: "flex-start" }]}>
+    <View ref={ref} collapsable={false} style={[ui.call, { flexDirection: "row", alignItems: "flex-start" }]}>
       <Link href={`/signals/${signal.id}`} asChild>
         <Pressable style={{ flex: 1, cursor: "pointer" }}>
           <View style={ui.callTop}>
             <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
               <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0 }}>
-                {/* Wrapper View is required on Android so the symbol can shrink and ellipsize. */}
-                <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
-                  <Text style={ui.symbol} numberOfLines={1} ellipsizeMode="tail">
+                {/* Wrapper View is required on Android so the symbol can use the row width. */}
+                <View style={{ flex: 1, minWidth: 0, marginRight: hideBuy ? 0 : 8 }}>
+                  <Text
+                    style={[ui.symbol, pdl ? { flexShrink: 1 } : null]}
+                    numberOfLines={1}
+                    ellipsizeMode={pdl ? undefined : "tail"}
+                    adjustsFontSizeToFit={pdl}
+                    minimumFontScale={pdl ? 0.62 : undefined}
+                  >
                     {signal.symbol}
                   </Text>
                 </View>
-                <Text style={[ui.side, { color: sideColor }]}>{signal.side}</Text>
+                {hideBuy ? null : <Text style={[ui.side, { color: sideColor }]}>{signal.side}</Text>}
               </View>
               <View style={{ marginTop: 4, alignSelf: "flex-start" }}>
                 <GuideMark code={signal.guide} label={signal.guide_label} hint={signal.guide_hint} />
@@ -932,4 +1149,4 @@ function SignalRow({
       ) : null}
     </View>
   );
-}
+});
