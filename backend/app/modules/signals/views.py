@@ -363,10 +363,10 @@ def list_signals(
     as_of = max((signal.published_at for signal in rows), default=None)
     desk_warn = None
     if mode == "http_api":
-        from app.modules.feeds.pulse import read_pulse
+        # Q Scanner only — Mani's Telegram tab must not show PDL warmer/coverage lines.
+        from app.modules.feeds.pdl_sweep import pdl_feed_warning
 
-        pulse = read_pulse()
-        raw = pulse.get("desk_warning") if isinstance(pulse, dict) else None
+        raw = pdl_feed_warning()
         if isinstance(raw, str) and raw.strip():
             desk_warn = raw.strip()
     return SignalListOut(

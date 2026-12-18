@@ -139,6 +139,7 @@ def test_desk_target_hit_is_a_closed_mark_not_buy():
 
 def test_remember_desk_warning_from_live_payload():
     from app.modules.feeds import pdl_sweep as mod
+    from app.modules.feeds.pdl_sweep import pdl_feed_warning
 
     mod._remember_desk_warning(
         {"warning": "FYERS TOTP sign-in blocked until 10:30 IST — warmer cannot refresh."}
@@ -147,6 +148,7 @@ def test_remember_desk_warning_from_live_payload():
     assert "TOTP sign-in blocked" in desk_warning()
     mod._remember_desk_warning({"fyers_session_active": True, "warning": None})
     assert desk_warning() is None
+    assert pdl_feed_warning() is None
     # TOTP renew blocked while session is still active is not a desk outage.
     mod._remember_desk_warning(
         {
@@ -177,6 +179,28 @@ def test_remember_desk_warning_from_live_payload():
         }
     )
     assert desk_warning() is None
+    assert "1/102" in (pdl_feed_warning() or "")
+    mod._remember_desk_warning(
+        {
+            "fyers_session_active": True,
+            "warning": (
+                "PDL warmer paused briefly after a FYERS rate limit — tape catch-up is delayed."
+            ),
+        }
+    )
+    assert desk_warning() is None
+    assert "warmer paused" in (pdl_feed_warning() or "").lower()
+    mod._remember_desk_warning(
+        {
+            "fyers_session_active": True,
+            "warning": (
+                "PDL seed/gap-fill warmer paused briefly after a FYERS rate limit — "
+                "live WS 5m bars continue; only missing books may lag."
+            ),
+        }
+    )
+    assert desk_warning() is None
+    assert "seed/gap-fill" in (pdl_feed_warning() or "")
     mod._remember_desk_warning(
         {
             "warning": (

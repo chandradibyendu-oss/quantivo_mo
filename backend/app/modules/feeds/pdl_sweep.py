@@ -74,6 +74,8 @@ _HTTP_UNREAD = 0
 _HTTP_UNREAD_NAMES: list[str] = []
 _FAILED: dict = {}
 _DESK_WARNING: str | None = None
+# Full PDL live warning for the Q Scanner (http_api) list only — not Mani's tab / Calls light.
+_PDL_FEED_WARNING: str | None = None
 
 
 def http_unread() -> int:
@@ -84,37 +86,58 @@ def http_unread_names() -> list[str]:
     return list(_HTTP_UNREAD_NAMES)
 
 
-# Routine PDL Nifty-100 tape catch-up — not a Mani/Telegram outage. Keep it off the global Live strip.
+# Routine PDL Nifty-100 tape catch-up / seed pause — not a Mani/Telegram outage.
 _PDL_COVERAGE = re.compile(
     r"Live 5m bars ready for \d+/\d+ names[^.]*\.\s*(?:Signals appear as bars load\.)?",
     re.IGNORECASE,
 )
+_PDL_RATE_LIMIT = re.compile(
+    r"PDL (?:seed/gap-fill )?warmer paused[^.]*\.",
+    re.IGNORECASE,
+)
+_PDL_LAG = re.compile(
+    r"Some 5m books lag the tape[^.]*\.",
+    re.IGNORECASE,
+)
+# Shared FYERS auth / prior-session failures may amber the global Calls light.
 _GLOBAL_DESK = re.compile(
-    r"FYERS (TOTP|session)|warmer cannot|warmer paused|Prior session .+ OHLC missing|TOTP sign-in blocked",
+    r"FYERS (TOTP|session)|warmer cannot|Prior session .+ OHLC missing|TOTP sign-in blocked",
     re.IGNORECASE,
 )
 
 
 def desk_warning() -> str | None:
-    """Auth / prior-session desk failures for the global Calls light (not PDL coverage noise)."""
+    """Auth / prior-session failures for the global Calls light (not PDL coverage or rate-limit pause)."""
     return _DESK_WARNING
 
 
+def pdl_feed_warning() -> str | None:
+    """PDL live warning for the Q Scanner channel list only."""
+    return _PDL_FEED_WARNING
+
+
 def auth_desk_warning(text: str | None) -> str | None:
-    """Drop PDL warmer coverage lines so Mani's tab does not show Nifty 100 0/102 catch-up."""
+    """Keep FYERS auth lines for the Calls light; drop PDL coverage and warmer rate-limit pauses."""
     if not text or not text.strip():
         return None
-    cleaned = _PDL_COVERAGE.sub(" ", text).strip()
-    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ·")
+    cleaned = _PDL_COVERAGE.sub(" ", text)
+    cleaned = _PDL_RATE_LIMIT.sub(" ", cleaned)
+    cleaned = _PDL_LAG.sub(" ", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip().strip(" ·")
     if not cleaned or not _GLOBAL_DESK.search(cleaned):
         return None
     return cleaned
 
 
 def _remember_desk_warning(payload: dict) -> None:
-    """Keep FYERS/auth desk failures only — not routine PDL 5m coverage for the Live strip."""
-    global _DESK_WARNING
+    """Split global Calls-light auth from Q Scanner PDL feed warnings."""
+    global _DESK_WARNING, _PDL_FEED_WARNING
     raw = payload.get("warning")
+    if isinstance(raw, str) and raw.strip():
+        _PDL_FEED_WARNING = raw.strip()
+    else:
+        _PDL_FEED_WARNING = None
+
     if isinstance(raw, str):
         auth = auth_desk_warning(raw)
         if auth:
@@ -127,11 +150,15 @@ def _remember_desk_warning(payload: dict) -> None:
             f"FYERS TOTP sign-in blocked until {until} — no valid session, so the PDL warmer "
             "cannot refresh 5m bars."
         )
+        if _PDL_FEED_WARNING is None:
+            _PDL_FEED_WARNING = _DESK_WARNING
         return
     if payload.get("fyers_session_active") is False:
         _DESK_WARNING = (
             "FYERS session inactive — PDL warmer cannot fetch bars. Check Admin → FYERS."
         )
+        if _PDL_FEED_WARNING is None:
+            _PDL_FEED_WARNING = _DESK_WARNING
         return
     _DESK_WARNING = None
 
