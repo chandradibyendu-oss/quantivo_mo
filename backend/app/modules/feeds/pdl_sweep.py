@@ -328,6 +328,7 @@ def _call(row: object, *, channel: SourceChannel) -> NormalizedSignal | None:
     target = _money(row.get("target"))
     if side is None or trigger is None or stop is None or target is None:
         return None
+    targets = _targets(side, trigger, target, _money(row.get("target_15")))
     trade_day = _day(row.get("trade_date"))
     clock = _hhmm(str(row.get("signal_time") or ""))
     if trade_day is None or clock is None:
@@ -348,7 +349,7 @@ def _call(row: object, *, channel: SourceChannel) -> NormalizedSignal | None:
         product_hint="MIS" if intraday else "CNC",
         trigger_price=trigger,
         stop_loss=stop,
-        targets=(("T1", target),),
+        targets=targets,
         provider_note=_note(row),
         status="active",
         published_at=published,
@@ -562,6 +563,23 @@ def _expires(horizon: str, published: datetime, trade_day: date) -> datetime:
     if published >= close:
         return published
     return close
+
+
+def _targets(
+    side: str,
+    trigger: Decimal,
+    board: Decimal,
+    early: Decimal | None,
+) -> tuple[tuple[str, Decimal], ...]:
+    """T1 is the 1.5R price. The board 1.75R price is the last target."""
+
+    if early is None or early == board:
+        return (("T1", board),)
+    if side == "BUY" and trigger < early < board:
+        return (("T1", early), ("T2", board))
+    if side == "SELL" and board < early < trigger:
+        return (("T1", early), ("T2", board))
+    return (("T1", board),)
 
 
 def _money(value: object) -> Decimal | None:

@@ -26,29 +26,21 @@ IST = ZoneInfo("Asia/Kolkata")
 
 
 def _channel(db) -> SourceChannel:
-    scanner = db.scalar(select(Scanner).limit(1))
-    channel = SourceChannel(
-        scanner_id=scanner.id,
-        code="pdl-sweep",
-        name="PDL Sweep",
-        segment="equity",
-        horizon_aliases=[],
-        status="active",
-    )
-    db.add(channel)
-    db.flush()
-    db.add(
-        SourceFeed(
-            source_channel_id=channel.id,
-            kind="http_api",
-            status="active",
-            options={
-                "url": "http://127.0.0.1:8000/api/watchlist/pdl-sweep/live",
-                "method": "GET",
-                "poll_seconds": 60,
-            },
+    scanner = db.scalar(select(Scanner).where(Scanner.code == "pdl-sweep"))
+    channel = db.scalar(
+        select(SourceChannel).where(
+            SourceChannel.scanner_id == scanner.id,
+            SourceChannel.segment == "equity",
         )
     )
+    feed = db.scalar(select(SourceFeed).where(SourceFeed.source_channel_id == channel.id))
+    feed.kind = "http_api"
+    feed.status = "active"
+    feed.options = {
+        "url": "http://127.0.0.1:8000/api/watchlist/pdl-sweep/live",
+        "method": "GET",
+        "poll_seconds": 60,
+    }
     db.flush()
     return channel
 
@@ -65,6 +57,7 @@ def _payload() -> dict:
                 "entry": "465.45",
                 "stop": "428.214",
                 "target": "467.8231",
+                "target_15": "466.90",
                 "company_name": "Berger Paints India Limited",
                 "stars": 4,
                 "hit_rate": "91.2",
@@ -231,6 +224,7 @@ def test_desk_row_keeps_the_sweep_the_move_and_the_earlier_hit(db):
                     "entry": 231.48,
                     "stop": 212.9616,
                     "target": 232.9419,
+                    "target_15": 232.50,
                     "company_name": "Bank of Baroda",
                     "stars": 4,
                     "hit_rate": 92,
@@ -247,6 +241,7 @@ def test_desk_row_keeps_the_sweep_the_move_and_the_earlier_hit(db):
         },
         channel=channel,
     )
+    assert drafts[0].targets == (("T1", Decimal("232.5000")), ("T2", Decimal("232.9419")))
     note = drafts[0].provider_note or ""
     assert "from_entry=+3.08" in note
     assert "target_gain=+0.63" in note
@@ -384,6 +379,9 @@ def test_intraday_lasts_until_the_cash_close_and_a_sent_horizon_is_kept(db):
     assert paint.timeframe == "INTRADAY"
     assert paint.product_hint == "MIS"
     assert paint.external_ref == "pdl:BERGEPAINT:2026-10-27:09:20"
+    assert paint.targets == (("T1", Decimal("466.9000")), ("T2", Decimal("467.8231")))
+    assert tcs.targets == (("T1", Decimal("2800.0000")),)
+    assert old.targets == (("T1", Decimal("110.0000")),)
     published = datetime(2026, 10, 27, 9, 20, tzinfo=IST)
     assert paint.published_at == published
     assert paint.expires_at == datetime(2026, 10, 27, 15, 30, tzinfo=IST)
@@ -467,7 +465,9 @@ def test_worker_keeps_desk_warning_from_pdl_live(db):
     assert again.unchanged == 0
 
     later = poll_http_feeds(db, fetch, now=now + timedelta(seconds=60), last_polled={})
-    assert later.unchanged == 3
+    assert later.created == 0
+    assert later.unchanged == 0
+    assert later.revised == 0
 
 
 def channel_feed_id(db):
