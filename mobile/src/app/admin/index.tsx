@@ -590,7 +590,7 @@ export default function AdminScreen() {
       setQuantivoError(false);
       setQuantivoNote(
         desk.gap_repair.running
-          ? "Nifty 100 5m gap repair started on Quantivo. Refresh in a minute."
+          ? "Nifty 200 5m gap repair started on Quantivo. Refresh in a minute."
           : desk.gap_repair.detail || "Gap repair requested.",
       );
     } catch (caught) {
@@ -946,7 +946,7 @@ export default function AdminScreen() {
             disabled={quantivoBusy || !quantivoDesk?.session_active || Boolean(quantivoDesk?.gap_repair.running)}
             onPress={() => void repairQuantivoDesk()}
           >
-            <Text style={ui.ghostText}>Repair missing 5m bars (Nifty 100)</Text>
+            <Text style={ui.ghostText}>Repair missing 5m bars (Nifty 200)</Text>
           </Pressable>
           <Pressable style={[ui.ghost, { marginTop: 8 }]} disabled={quantivoBusy} onPress={() => void refreshQuantivoDesk()}>
             <Text style={ui.ghostText}>Refresh Quantivo status</Text>

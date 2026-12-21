@@ -6,19 +6,21 @@ import logging
 import os
 import re
 from datetime import date, datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.modules.feeds.equity_directory import get_equity_directory
+from app.modules.feeds.equity_directory import FORMER_LISTINGS, get_equity_directory
 from app.modules.feeds.equity_parser import session_horizon
 from app.modules.feeds.models import SourceFeed
 from app.modules.feeds.normalize import _expires_at, match_posted_name
 from app.modules.feeds.service import PollReport
 from app.modules.scanners.models import SourceChannel
+from app.modules.signals.models import Signal
 from app.modules.signals.normalization import NormalizedSignal
 from app.modules.signals.service import IngestOutcome, ingest
 
@@ -48,6 +50,7 @@ _GAIN_LINE = re.compile(r"^target_gain=([+-]\d+\.\d{2})$", re.MULTILINE)
 _EARLY_LINE = re.compile(r"^target_15_hit=(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$", re.MULTILINE)
 _FINAL_HINT = "The last target was touched in this minute. That is the exit."
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+_CURRENT_TO_FORMER = {current: former for former, current in FORMER_LISTINGS.items()}
 
 
 def calls_from_payload(payload: object, *, channel: SourceChannel) -> list[NormalizedSignal]:
@@ -218,6 +221,7 @@ def poll_http_feeds(
         _remember_desk_warning(payload)
         tally = {"created": 0, "unchanged": 0, "revised": 0, "skipped": 0}
         for draft in calls_from_payload(payload, channel=channel):
+            draft = keep_historical_pdl_identity(db, channel.scanner_id, draft)
             outcome = ingest(
                 db,
                 scanner_id=channel.scanner_id,
@@ -255,6 +259,61 @@ def _scanner_name(db: Session, channel: SourceChannel) -> str:
     if scanner is None or not str(scanner.name).strip():
         return "Q Scanner"
     return str(scanner.name).strip()
+
+
+def historical_pdl_ref(external_ref: str) -> str | None:
+    """Former-ticker identity for the same desk call, or None when the ticker did not change."""
+
+    parts = str(external_ref or "").split(":")
+    if len(parts) != 5 or parts[0] != "pdl":
+        return None
+    former = _CURRENT_TO_FORMER.get(parts[1])
+    if not former:
+        return None
+    return f"pdl:{former}:{parts[2]}:{parts[3]}:{parts[4]}"
+
+
+def keep_historical_pdl_identity(db: Session, scanner_id: UUID, draft: NormalizedSignal) -> NormalizedSignal:
+    """Keep the stored historical ref when the desk now posts the current listing."""
+
+    historical = historical_pdl_ref(draft.external_ref)
+    if historical is None:
+        return draft
+    found = db.scalar(
+        select(Signal.id).where(
+            Signal.scanner_id == scanner_id,
+            Signal.external_ref == historical,
+        )
+    )
+    if found is None:
+        return draft
+    extra = db.scalar(
+        select(Signal).where(
+            Signal.scanner_id == scanner_id,
+            Signal.external_ref == draft.external_ref,
+        )
+    )
+    if extra is not None and extra.id != found:
+        _drop_unused_pdl_duplicate(db, extra)
+    return replace(draft, external_ref=historical)
+
+
+def _drop_unused_pdl_duplicate(db: Session, extra: Signal) -> None:
+    """Remove a later current-listing copy when the historical call is already stored."""
+
+    from app.modules.orders.models import OrderIntent
+
+    blocked = db.scalar(select(OrderIntent.id).where(OrderIntent.signal_id == extra.id).limit(1))
+    if blocked is not None:
+        logger.warning(
+            "pdl duplicate kept id=%s ref=%s reason=order_intent",
+            extra.id,
+            extra.external_ref,
+        )
+        return
+    logger.info("pdl duplicate removed ref=%s", extra.external_ref)
+    db.delete(extra)
+    db.flush()
 
 
 def _call(row: object, *, channel: SourceChannel) -> NormalizedSignal | None:

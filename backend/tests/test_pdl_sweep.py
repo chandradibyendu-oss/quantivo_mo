@@ -294,6 +294,86 @@ def test_a_former_desk_ticker_is_stored_as_the_current_listing(monkeypatch):
     assert visible_note(drafts[0].provider_note) == "Zomato Limited"
 
 
+def test_a_current_listing_keeps_the_historical_pdl_call(db, monkeypatch):
+    """A later ETERNAL post must revise the stored ZOMATO history row, not add a second call."""
+    from app.modules.feeds.equity_directory import EquityDirectory, EquityRecord
+
+    channel = _channel(db)
+    monkeypatch.setattr(
+        "app.modules.feeds.pdl_sweep.get_equity_directory",
+        lambda: EquityDirectory([EquityRecord("ETERNAL", "ETERNAL LIMITED", "EQ")]),
+    )
+    first = {
+        "today": [],
+        "history": [
+            {
+                "symbol": "ZOMATO",
+                "signal": "LONG",
+                "trade_date": "2026-12-17",
+                "signal_time": "09:25",
+                "entry": "406",
+                "stop": "373.52",
+                "target": "410.55",
+                "company_name": "Zomato Limited",
+            }
+        ],
+    }
+    later = {
+        "today": [],
+        "history": [
+            {
+                "symbol": "ETERNAL",
+                "signal": "LONG",
+                "trade_date": "2026-12-17",
+                "signal_time": "09:25",
+                "entry": "406",
+                "stop": "373.52",
+                "target": "410.55",
+                "company_name": "Eternal Ltd.",
+            }
+        ],
+    }
+    now = datetime(2026, 12, 18, 10, 0, tzinfo=IST)
+    created = poll_http_feeds(db, lambda _url, _headers: first, now=now, last_polled={})
+    assert created.created == 1
+    again = poll_http_feeds(
+        db,
+        lambda _url, _headers: later,
+        now=now + timedelta(seconds=60),
+        last_polled={},
+    )
+    assert again.created == 0
+    rows = list(db.scalars(select(Signal).where(Signal.source_channel_id == channel.id)))
+    assert len(rows) == 1
+    kept_id = rows[0].id
+    assert rows[0].external_ref == "pdl:ZOMATO:2026-12-17:09:25"
+    assert rows[0].symbol == "ETERNAL"
+    assert rows[0].trigger_price == Decimal("406.0000")
+
+    from app.modules.signals.service import ingest
+
+    ingest(
+        db,
+        scanner_id=channel.scanner_id,
+        draft=calls_from_payload(later, channel=channel)[0],
+        correlation_id="dup",
+    )
+    db.flush()
+    assert len(list(db.scalars(select(Signal).where(Signal.source_channel_id == channel.id)))) == 2
+    cleaned = poll_http_feeds(
+        db,
+        lambda _url, _headers: later,
+        now=now + timedelta(seconds=120),
+        last_polled={},
+    )
+    assert cleaned.created == 0
+    rows = list(db.scalars(select(Signal).where(Signal.source_channel_id == channel.id)))
+    assert len(rows) == 1
+    assert rows[0].id == kept_id
+    assert rows[0].external_ref == "pdl:ZOMATO:2026-12-17:09:25"
+    assert rows[0].symbol == "ETERNAL"
+
+
 def test_intraday_lasts_until_the_cash_close_and_a_sent_horizon_is_kept(db):
     channel = _channel(db)
     drafts = calls_from_payload(_payload(), channel=channel)
